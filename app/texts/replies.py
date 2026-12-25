@@ -157,17 +157,18 @@ def suggestions(
 ) -> list[str]:
     """Return messages that make sense now, ready to be sent with one click."""
     language = state.language
+    asked = next((m.content for m in reversed(state.dialogue) if m.role == "user"), None)
     if state.active_agent == "scheduling_agent" and state.selected_id:
         if state.visit_draft:
             return []  # the form is the next step
         if requested:
-            return _SUGGESTIONS["requested"][language]
+            return [text for text in _SUGGESTIONS["requested"][language] if text != asked]
         return [
             _SLOT[language].format(day=long_date(day, language), hour=clock(at, language))
             for day, at in free
         ]
     if state.active_agent == "property_agent" and state.selected_id:
-        return _SUGGESTIONS["listing"][language]
+        return [text for text in _SUGGESTIONS["listing"][language] if text != asked]
     if state.result_ids:
         options = _SUGGESTIONS["results"][language]
         if len(state.result_ids) >= state.total_found:

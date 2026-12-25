@@ -44,6 +44,19 @@ async def test_the_suggested_times_can_be_booked(language) -> None:
         chat.visits.check(reply.selected, reply.visit_draft.day, reply.visit_draft.at)
 
 
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_a_question_just_answered_is_not_suggested_again(language) -> None:
+    chat = service()
+    reply = await chat.start(
+        mode="mock", language=language, agent="property_agent", property_id="prop_010"
+    )
+    first, second, visit = reply.suggestions
+    reply = await chat.chat(reply.session_id, first)
+    assert reply.suggestions == [second, visit]
+    reply = await chat.chat(reply.session_id, second)
+    assert reply.suggestions == [first, visit]
+
+
 async def test_clicks_carry_the_listing() -> None:
     chat = service()
     reply = await chat.start(mode="mock", language="pt")

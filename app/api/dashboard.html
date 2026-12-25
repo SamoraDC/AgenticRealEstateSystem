@@ -49,7 +49,7 @@
   .detail dt { color: var(--muted); }
   .detail dd { margin: 0; overflow-wrap: anywhere; }
   .chart { display: flex; align-items: flex-end; gap: 2px; height: 120px; border-bottom: 1px solid var(--axis); position: relative; }
-  .column { flex: 0 1 24px; min-width: 4px; height: 100%; display: flex; align-items: flex-end; outline: none; }
+  .column { position: relative; flex: 0 1 24px; min-width: 4px; height: 100%; display: flex; align-items: flex-end; outline: none; }
   .column i { display: block; width: 100%; background: var(--series); border-radius: 4px 4px 0 0; min-height: 2px; }
   .column:hover i, .column:focus-visible i { filter: brightness(1.18); }
   .column:focus-visible { box-shadow: 0 0 0 2px var(--series); border-radius: 4px; }
@@ -135,7 +135,7 @@ function drawTiles(data) {
   const at = (part) => sorted.length ? seconds(sorted[Math.min(sorted.length - 1, Math.floor(part * sorted.length))]) : "none yet";
   const perTurn = totals.turns ? (totals.model_calls / totals.turns).toFixed(1) : "none yet";
   const tiles = [
-    ["Messages answered", count(totals.turns), `${count(data.conversations)} conversations kept`],
+    ["Messages answered", count(totals.turns), `${count(data.conversations)} ${data.conversations === 1 ? "conversation" : "conversations"} kept`],
     ["Written by the rules", share(totals.offline_turns, totals.turns), "when no model could answer"],
     ["Model calls per message", perTurn, "each one spends free quota"],
     ["Tokens read", count(totals.input_tokens), `${share(totals.cached_tokens, totals.input_tokens)} from the prompt cache`],
