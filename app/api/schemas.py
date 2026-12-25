@@ -9,6 +9,7 @@ from app.models import Property, SearchCriteria, TimeSlot
 from app.models.base import ApiModel
 from app.nlu import Language
 from app.orchestration.router import Action
+from app.orchestration.service import ChatReply
 from app.orchestration.state import AgentName, Message
 from config.settings import DataMode
 
@@ -59,6 +60,7 @@ class Health(ApiModel):
     modes: dict[DataMode, ModeStatus]
     models: list[str]
     next_model: str
+    dashboard: bool
 
 
 # Listings
@@ -128,3 +130,4 @@ class History(ApiModel):
     session_id: str
     language: Language
     messages: list[Message]
+    current: ChatReply

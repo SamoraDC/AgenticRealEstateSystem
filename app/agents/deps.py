@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 
 from app.data import PropertySource, VisitBook
-from app.models import Property
+from app.models import Appointment, Property
 from app.orchestration.state import AgentName, ConversationState
 from app.orchestration.trace import TurnTrace
 from config import Settings
@@ -27,6 +27,7 @@ class AgentDeps:
     listing: Property | None = None
     results: dict[str, Property] = field(default_factory=dict)
     similar: list[Property] = field(default_factory=list)
+    requested: list[Appointment] = field(default_factory=list)
 
     seen: str = ""  # everything the model was given to read
     shown: list[int] = field(default_factory=list)  # numbers of the results found in this turn
@@ -39,6 +40,8 @@ class AgentDeps:
             self.listing = await self.source.get(self.state.selected_id)
         if self.listing:
             self.similar = await self.source.similar(self.listing)
+        visits = [self.visits.get(visit_id) for visit_id in self.state.visit_ids]
+        self.requested = [visit for visit in visits if visit]
         return self
 
     @property

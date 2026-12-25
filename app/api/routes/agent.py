@@ -41,10 +41,15 @@ async def chat(app: App, request: ChatRequest) -> ApiResponse[ChatReply]:
 
 @router.get("/session/{session_id}/history")
 async def history(app: App, session_id: str) -> ApiResponse[History]:
-    """Return the messages of a conversation."""
-    state = app.chat.load(session_id)
+    """Return the messages of a conversation and what was on the screen when it stopped."""
+    state, current = await app.chat.resume(session_id)
     return ApiResponse(
-        data=History(session_id=session_id, language=state.language, messages=state.dialogue)
+        data=History(
+            session_id=session_id,
+            language=state.language,
+            messages=state.dialogue,
+            current=current,
+        )
     )
 
 

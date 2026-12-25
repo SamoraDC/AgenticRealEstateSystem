@@ -26,5 +26,6 @@ async def health(app: App) -> ApiResponse[Health]:
             },
             models=status["configured"],
             next_model=status["next"],
+            dashboard=app.settings.dashboard_enabled,
         )
     )

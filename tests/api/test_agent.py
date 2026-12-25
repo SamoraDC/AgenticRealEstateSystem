@@ -88,7 +88,7 @@ async def test_the_agents_know_that_the_form_was_sent(client) -> None:
         "preferredDate": "2026-12-29",
         "preferredTime": "14:00",
     }
-    assert (await client.post("/api/appointments", json=form)).status_code == 201
+    visit = (await client.post("/api/appointments", json=form)).json()["data"]
     history = await client.get(f"/api/agent/session/{session['sessionId']}/history")
     last = history.json()["data"]["messages"][-1]
     assert "pedido foi enviado" in last["content"]
@@ -98,6 +98,29 @@ async def test_the_agents_know_that_the_form_was_sent(client) -> None:
     reply = (await client.post("/api/agent/chat", json=body)).json()["data"]
     assert reply["visitDraft"] is None
     assert "29 de dezembro, às 14:00" in reply["message"]["content"]
+
+    # Cancelled on another page, without a word to the agents
+    assert (await client.delete(f"/api/appointments/{visit['id']}")).status_code == 200
+    reply = (await client.post("/api/agent/chat", json=body)).json()["data"]
+    assert "aguarda" not in reply["message"]["content"]
+
+
+async def test_a_reload_finds_the_conversation_as_it_was(client) -> None:
+    reply = await start(client, language="pt")
+    session = {"sessionId": reply["sessionId"]}
+    path = f"/api/agent/session/{session['sessionId']}/history"
+
+    body = session | {"message": "2 quartos em Brickell"}
+    found = (await client.post("/api/agent/chat", json=body)).json()["data"]
+    current = (await client.get(path)).json()["data"]["current"]
+    assert found["results"] and current["results"] == found["results"]
+    assert current["suggestions"] == found["suggestions"]
+
+    body = session | {"message": "quero visitar a opção 2 na terça às 14h"}
+    visit = (await client.post("/api/agent/chat", json=body)).json()["data"]
+    current = (await client.get(path)).json()["data"]["current"]
+    assert visit["visitDraft"] and current["visitDraft"] == visit["visitDraft"]
+    assert current["agentName"] == "Mike"
 
 
 async def test_a_visit_is_saved_even_if_the_conversation_expired(client) -> None:

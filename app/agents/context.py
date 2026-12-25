@@ -147,15 +147,17 @@ def _scheduling_context(deps: AgentDeps) -> list[str]:
 
 
 def _requested(deps: AgentDeps) -> list[str]:
-    """List the forms already sent. Only the interface can cancel them."""
-    if not deps.state.visits:
+    """List the forms already sent, with the status they have now and no contact details."""
+    if not deps.requested:
         return []
-    visits = [f"- {v.day} at {v.at:%H:%M}, {v.address}" for v in deps.state.visits]
-    title = (
-        "Requests already sent, waiting for the listing office. The customer can cancel them on "
-        'the page "My visits":'
-    )
-    return [title, *visits]
+    return [
+        'Visits requested here. The customer can cancel them on the page "My visits":',
+        *(
+            f"- {visit.scheduled_date} at {visit.scheduled_time}, {visit.property_address}: "
+            f"{visit.status}"
+            for visit in deps.requested
+        ),
+    ]
 
 
 _SECTIONS = {

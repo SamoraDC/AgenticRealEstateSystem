@@ -73,7 +73,7 @@ async def test_the_next_agent_gets_the_words_and_reads_the_facts_again() -> None
     prompt = script.prompt()
     assert "naquele de 5.300 posso ter cachorro?" in prompt  # the customer's own words
     assert f"Address: {listing.formatted_address}" in prompt  # facts read from the source
-    assert "Pets: small pets only" in prompt
+    assert "Pets: small pets allowed" in prompt
     assert "Alex has just passed this message to you" in prompt
     assert "asks about pets" not in prompt  # the opinion of a colleague is not a fact
 
@@ -99,6 +99,9 @@ async def test_a_transfer_without_a_listing_is_refused_with_the_way_out() -> Non
     assert "Ask the customer which result they mean, from 1 to 3" in script.read()
     assert reply.agent_name == "Alex"
     assert reply.handoffs == []
+    tried = chat.traces.latest(1)[0]["tool_calls"][-1]
+    assert tried["name"] == "transfer_to_scheduling_agent"
+    assert tried["result"].startswith("refused")
 
 
 async def test_agents_cannot_pass_a_message_around_forever() -> None:

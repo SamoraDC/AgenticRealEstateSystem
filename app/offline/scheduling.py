@@ -5,6 +5,7 @@ from datetime import date, time
 from app.agents.base import Outcome
 from app.agents.deps import AgentDeps
 from app.data import VisitProblem
+from app.models import Appointment
 from app.nlu import Language, parse_date, parse_period, parse_time
 from app.texts.formats import Text, clock, join, long_date
 from app.tools import CannotHandOver, free_hours, hand_over, propose_visit
@@ -82,11 +83,14 @@ _ALREADY_SENT: Text = {
 _AT: Text = {"en": "{day} at {hour}", "pt": "{day}, às {hour}", "es": "{day} a las {hour}"}
 
 
-def _already_sent(deps: AgentDeps) -> str:
+def _already_sent(deps: AgentDeps, visits: list[Appointment]) -> str:
     language = deps.state.language
     when = [
-        _AT[language].format(day=long_date(visit.day, language), hour=clock(visit.at, language))
-        for visit in deps.state.visits
+        _AT[language].format(
+            day=long_date(visit.scheduled_date, language),
+            hour=clock(time.fromisoformat(visit.scheduled_time), language),
+        )
+        for visit in visits
     ]
     return _ALREADY_SENT[language].format(when=join(when, language))
 
@@ -159,6 +163,7 @@ async def answer_scheduling(deps: AgentDeps) -> Outcome:
         if hours:
             offered = join([clock(hour, language) for hour in hours], language)
             return _HOURS[language].format(day=long_date(day, language), hours=offered)
-    if state.visits and at is None:
-        return _already_sent(deps)
+    waiting = [visit for visit in deps.requested if visit.status == "pending"]
+    if waiting and at is None:
+        return _already_sent(deps, waiting)
     return _days(deps, at)

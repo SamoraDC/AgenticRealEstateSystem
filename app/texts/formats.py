@@ -25,6 +25,7 @@ _LABELS = json.loads((Path(__file__).parent / "labels.json").read_text(encoding=
 TYPES: dict[str, Text] = _LABELS["types"]
 AMENITIES: dict[str, Text] = _LABELS["amenities"]
 UTILITIES: dict[str, Text] = _LABELS["utilities"]
+PETS: dict[str, Text] = _LABELS["pets"]
 
 _AND: Text = {"en": "and", "pt": "e", "es": "y"}
 

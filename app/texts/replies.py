@@ -2,9 +2,9 @@
 
 from datetime import date, time
 
-from app.models import Property
+from app.models import Appointment, Property
 from app.nlu import Language
-from app.orchestration.state import AgentName, ConversationState, RequestedVisit, VisitDraft
+from app.orchestration.state import AgentName, ConversationState, VisitDraft
 
 from .formats import TYPES, clock, join, long_date, money, name
 
@@ -42,7 +42,14 @@ _ARTICLES: dict[Language, dict[bool, str]] = {  # keyed by "is the noun feminine
     "pt": {False: "o", True: "a"},
     "es": {False: "el", True: "la"},
 }
-_FEMININE = {("pt", "House"), ("pt", "Penthouse"), ("es", "House"), ("es", "Townhouse")}
+_FEMININE = {
+    ("pt", "House"),
+    ("pt", "Penthouse"),
+    ("pt", "Manufactured"),
+    ("es", "House"),
+    ("es", "Townhouse"),
+    ("es", "Manufactured"),
+}
 _HOME: dict[Language, str] = {"en": "home", "pt": "imóvel", "es": "inmueble"}
 
 
@@ -99,12 +106,12 @@ _VISIT_SENT: dict[Language, str] = {
 }
 
 
-def visit_sent(visit: RequestedVisit, language: Language) -> str:
+def visit_sent(visit: Appointment, language: Language) -> str:
     """Tell the customer what happens after the form."""
     return _VISIT_SENT[language].format(
-        day=long_date(visit.day, language),
-        hour=clock(visit.at, language),
-        address=visit.address.split(",")[0],
+        day=long_date(visit.scheduled_date, language),
+        hour=clock(time.fromisoformat(visit.scheduled_time), language),
+        address=visit.property_address.split(",")[0],
     )
 
 
@@ -145,13 +152,15 @@ _SUGGESTIONS: dict[str, dict[Language, list[str]]] = {
 _SLOT: dict[Language, str] = {"en": "{day} at {hour}", "pt": "{day} às {hour}", "es": "{day} a las {hour}"}  # fmt: skip
 
 
-def suggestions(state: ConversationState, free: list[tuple[date, time]]) -> list[str]:
+def suggestions(
+    state: ConversationState, free: list[tuple[date, time]], *, requested: bool = False
+) -> list[str]:
     """Return messages that make sense now, ready to be sent with one click."""
     language = state.language
     if state.active_agent == "scheduling_agent" and state.selected_id:
         if state.visit_draft:
             return []  # the form is the next step
-        if any(visit.property_id == state.selected_id for visit in state.visits):
+        if requested:
             return _SUGGESTIONS["requested"][language]
         return [
             _SLOT[language].format(day=long_date(day, language), hour=clock(at, language))

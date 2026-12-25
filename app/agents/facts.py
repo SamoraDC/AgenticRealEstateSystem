@@ -9,16 +9,9 @@ from datetime import date
 from statistics import median
 
 from app.models import Property, SearchCriteria
+from app.texts.formats import PETS, name
 
 UNKNOWN = "not informed"
-
-_PETS = {
-    "no_pets": "no pets",
-    "dogs_allowed": "dogs only",
-    "cats_allowed": "cats only",
-    "dogs_and_cats_allowed": "dogs and cats",
-    "small_pets_allowed": "small pets only",
-}
 
 
 def usd(value: float | None) -> str:
@@ -42,7 +35,7 @@ def pets(listing: Property) -> str:
     """Return the pet policy in plain words."""
     if listing.pet_policy is None:
         return UNKNOWN
-    return _PETS.get(listing.pet_policy, listing.pet_policy)
+    return name(PETS, listing.pet_policy, "en")
 
 
 def short(listing: Property) -> str:

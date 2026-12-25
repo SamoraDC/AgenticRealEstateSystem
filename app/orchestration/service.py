@@ -18,19 +18,13 @@ from app.models import Appointment, Property
 from app.models.base import ApiModel
 from app.nlu import Language, follow_language
 from app.texts.replies import suggestions, visit_sent, welcome
+from app.tools.search import PAGE
 from config import Settings
 from config.settings import DataMode
 
 from .router import Action
 from .sessions import SessionStore
-from .state import (
-    DISPLAY_NAMES,
-    AgentName,
-    ConversationState,
-    Message,
-    RequestedVisit,
-    VisitDraft,
-)
+from .state import DISPLAY_NAMES, AgentName, ConversationState, Message, VisitDraft
 from .swarm import TurnServices, run_turn
 from .trace import TraceLog, TurnTrace
 
@@ -156,18 +150,22 @@ class ChatService:
             state = self.sessions.load(session_id)
             if state is None:
                 return  # the visit is valid even if the conversation expired
-            requested = RequestedVisit(
-                property_id=visit.property_id,
-                address=visit.property_address,
-                day=visit.scheduled_date,
-                at=time.fromisoformat(visit.scheduled_time),
-            )
             state.select(visit.property_id)
-            state.visits.append(requested)
+            state.visit_ids.append(visit.id)
             state.visit_draft, state.active_agent = None, "scheduling_agent"
-            text = visit_sent(requested, state.language)
+            text = visit_sent(visit, state.language)
             state.dialogue.append(Message(role="assistant", content=text, agent="scheduling_agent"))
             self.sessions.save(state)
+
+    async def resume(self, session_id: str) -> tuple[ConversationState, ChatReply]:
+        """Return a conversation as it was left, to reopen it after a reload."""
+        state = self.load(session_id)
+        numbers = (
+            range(1, len(state.result_ids) + 1) if state.active_agent == "search_agent" else []
+        )
+        return state, await self._reply(
+            state, self.source(state.data_mode), shown=list(numbers)[-PAGE:]
+        )
 
     def load(self, session_id: str) -> ConversationState:
         """Return a conversation, or raise :class:`SessionNotFound`."""
@@ -208,6 +206,7 @@ class ChatService:
         known = await source.known([*state.result_ids, *filter(None, [state.selected_id])])
         selected = known.get(state.selected_id or "")
         visiting = selected if state.active_agent == "scheduling_agent" else None
+        requested = [visit for key in state.visit_ids if (visit := self.visits.get(key))]
         cards = []
         for number in shown or []:
             listing = known.get(state.result_id(number) or "")
@@ -227,7 +226,14 @@ class ChatService:
             total_found=state.total_found,
             selected=selected,
             visit_draft=state.visit_draft,
-            suggestions=suggestions(state, self._free_times(visiting) if visiting else []),
+            suggestions=suggestions(
+                state,
+                self._free_times(visiting) if visiting else [],
+                requested=any(
+                    visit.property_id == state.selected_id and visit.status == "pending"
+                    for visit in requested
+                ),
+            ),
             answered_by="model" if by_model else "rules",
         )
 

@@ -6,7 +6,9 @@
     "Townhouse": {"en": "townhouse", "pt": "sobrado", "es": "casa adosada"},
     "Studio": {"en": "studio", "pt": "studio", "es": "estudio"},
     "Loft": {"en": "loft", "pt": "loft", "es": "loft"},
-    "Penthouse": {"en": "penthouse", "pt": "cobertura", "es": "ático"}
+    "Penthouse": {"en": "penthouse", "pt": "cobertura", "es": "ático"},
+    "Multi-Family": {"en": "multi-family home", "pt": "imóvel multifamiliar", "es": "inmueble multifamiliar"},
+    "Manufactured": {"en": "manufactured home", "pt": "casa pré-fabricada", "es": "casa prefabricada"}
   },
   "amenities": {
     "a/c": {"en": "air conditioning", "pt": "ar-condicionado", "es": "aire acondicionado"},
@@ -38,5 +40,12 @@
     "internet": {"en": "internet", "pt": "internet", "es": "internet"},
     "gas": {"en": "gas", "pt": "gás", "es": "gas"},
     "trash": {"en": "trash collection", "pt": "coleta de lixo", "es": "recogida de basura"}
+  },
+  "pets": {
+    "no_pets": {"en": "no pets", "pt": "não aceita animais", "es": "no acepta mascotas"},
+    "dogs_allowed": {"en": "dogs allowed", "pt": "aceita cachorros", "es": "acepta perros"},
+    "cats_allowed": {"en": "cats allowed", "pt": "aceita gatos", "es": "acepta gatos"},
+    "dogs_and_cats_allowed": {"en": "dogs and cats allowed", "pt": "aceita cachorros e gatos", "es": "acepta perros y gatos"},
+    "small_pets_allowed": {"en": "small pets allowed", "pt": "aceita animais pequenos", "es": "acepta mascotas pequeñas"}
   }
 }

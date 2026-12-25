@@ -20,9 +20,14 @@ Context = RunContext[AgentDeps]
 def _transfer(
     ctx: Context, target: AgentName, reason: str, result_number: int | None = None
 ) -> Handoff:
+    deps = ctx.deps
     try:
-        return hand_over(ctx.deps, target, reason, result_number)
+        return hand_over(deps, target, reason, result_number)
     except CannotHandOver as error:
+        with deps.trace.tool(
+            deps.agent, f"transfer_to_{target}", {"result": result_number}
+        ) as call:
+            call.result = f"refused: {error}"
         raise ModelRetry(str(error)) from error
 
 
