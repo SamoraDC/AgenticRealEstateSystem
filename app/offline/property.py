@@ -9,10 +9,25 @@ from statistics import median
 from app.agents.base import Outcome
 from app.agents.deps import AgentDeps
 from app.models import Property
-from app.nlu import Language, plain
+from app.nlu import Language, plain, result_reference
 from app.nlu.search_terms import AMENITY_WORDS
-from app.texts.formats import AMENITIES, UTILITIES, join, long_date, money, name, number
+from app.texts.formats import (
+    AMENITIES,
+    UTILITIES,
+    area,
+    join,
+    long_date,
+    money,
+    name,
+    number,
+)
 from app.texts.replies import home
+
+from .gaps import TOPICS
+
+
+class Gap(str):
+    """The name of something the listing does not say. It is not a sentence yet."""
 
 
 @dataclass(frozen=True)
@@ -29,14 +44,21 @@ class Question:
         """Choose the sentence in the language of the customer."""
         return {"en": en, "pt": pt, "es": es}[self.language].format(**values)
 
-    def missing(self, en: str, pt: str, es: str) -> str:
-        """Admit that the listing does not have the answer."""
-        return self.say(
-            "The listing does not say {what}. The listing office can confirm it.",
-            "O anúncio não informa {what}. A imobiliária pode confirmar.",
-            "El anuncio no informa {what}. La inmobiliaria puede confirmarlo.",
-            what=self.say(en, pt, es),
-        )
+    def missing(self, en: str, pt: str, es: str) -> Gap:
+        """Name something the listing does not say."""
+        return Gap(self.say(en, pt, es))
+
+    def quote(self, words: str) -> str | None:
+        """Return the sentence of the advertiser that has one of the words."""
+        for sentence in re.split(r"(?<=[.!?])\s+", self.listing.description or ""):
+            if words and re.search(rf"\b(?:{words})\b", plain(sentence)):
+                return self.say(
+                    'The listing says: "{sentence}"',
+                    'O anúncio diz: "{sentence}"',
+                    'El anuncio dice: "{sentence}"',
+                    sentence=sentence,
+                )
+        return None
 
     def money(self, value: float) -> str:
         """Write an amount as people of this language do."""
@@ -118,11 +140,11 @@ def _size(q: Question) -> str:
     if not feet:
         return q.missing("the size", "o tamanho", "el tamaño")
     return q.say(
-        "It has {feet} sq ft, about {metres} m².",
-        "Tem {feet} pés quadrados, cerca de {metres} m².",
-        "Tiene {feet} pies cuadrados, unos {metres} m².",
+        "It has {feet} sq ft, about {metres}.",
+        "Tem {feet} pés quadrados, cerca de {metres}.",
+        "Tiene {feet} pies cuadrados, unos {metres}.",
         feet=number(feet, q.language),
-        metres=number(round(feet * 0.092903), q.language),
+        metres=area(feet, "pt") if q.language == "en" else area(feet, q.language),
     )
 
 
@@ -265,11 +287,48 @@ def _contact(q: Question) -> str:
     )
 
 
-def _extra_costs(q: Question) -> str:
-    return q.missing(
-        "the deposit, fees, furniture or floor",
-        "caução, taxas, mobília nem andar",
-        "depósito, tasas, muebles ni piso",
+def _distance(q: Question) -> str:
+    if "beach_access" in (q.listing.amenities or []) and re.search(r"praia|playa|beach", q.text):
+        return q.say(
+            "Yes, the listing mentions beach access.",
+            "Sim, tem acesso à praia.",
+            "Sí, tiene acceso a la playa.",
+        )
+    return q.quote(r"transportation|walking distance|waterfront|in the heart") or q.say(
+        "The listing does not say distances. The address is {where}, so a map can tell.",
+        "O anúncio não informa distâncias. O endereço é {where}, então dá para conferir no mapa.",
+        "El anuncio no informa distancias. La dirección es {where}, así que un mapa lo aclara.",
+        where=q.listing.formatted_address,
+    )
+
+
+def _age(q: Question) -> str:
+    if not q.listing.year_built:
+        return q.missing("when it was built", "o ano de construção", "el año de construcción")
+    return q.say(
+        "It was built in {year}.",
+        "Foi construído em {year}.",
+        "Fue construido en {year}.",
+        year=q.listing.year_built,
+    )
+
+
+def _photos(q: Question) -> str:
+    return q.say(
+        "This listing has no photos. A visit is the best way to see the home.",
+        "Este anúncio não tem fotos. A visita é o melhor jeito de conhecer o imóvel.",
+        "Este anuncio no tiene fotos. La visita es la mejor forma de conocer el inmueble.",
+    )
+
+
+def _children(q: Question) -> str:
+    return q.say(
+        "US fair housing rules, with few exceptions, do not let a landlord refuse families with "
+        "children.",
+        "As regras de moradia justa dos EUA, com poucas exceções, não deixam recusar famílias com "
+        "crianças.",
+        "Las reglas de vivienda justa de EE. UU., con pocas excepciones, no permiten rechazar a "
+        "familias con niños.",
     )
 
 
@@ -284,44 +343,55 @@ def _neighborhood(q: Question) -> str:
     )
 
 
+# "How much is it?" is about the rent, unless the message names something else that costs money.
+_RENT = r"aluguel|rent|alquiler|mensalidade|por mes|total"
+_WITH_FEES = r"(?:com|with|con) (?:o |the |el )?(?:condominio|taxas|fees|gastos)"
+_HOW_MUCH = (
+    r"preco|custa|valor|quanto (?:e|fica|sai)|price|cost|how much|precio|cuesta|cuanto (?:es|sale)"
+)
 _SUBJECTS: list[tuple[str, Callable[[Question], str]]] = [
     (
-        r"seguranca|segur[oa]|crimes?|criminalidad\w*|violen\w+|escolas?|vizinhanca|safe|safety|"
-        r"schools?|neighbors|seguridad|escuelas?|vecinos",
+        r"seguranca|segur[oa]|crimes?|criminalidad\w*|violen\w+|perigos\w+|escolas?|vizinhanca|"
+        r"safe|safety|dangerous|schools?|neighbors|seguridad|escuelas?|vecinos|peligros\w+",
         _neighborhood,
+    ),
+    (
+        r"(?:aceit|permit|acept|allow|accept|welcome)\w*\b.{0,20}\b(?:criancas?|filhos?|bebes?|"
+        r"kids?|child(?:ren)?|babies|ninos?|hijos?)|(?:kids|children|babies) (?:are )?(?:ok|allowed)",
+        _children,
     ),
     (
         r"justo|vale a pena|caro|barato|mediana|fair|worth|expensive|good deal|vale la pena",
         _fair_price,
     ),
-    (
-        r"caucao|deposito|taxas?|mobilia\w*|moveis|andar|condominio|deposit|fees?|furnished|"
-        r"floor|hoa|amueblado|tasas",
-        _extra_costs,
-    ),
-    (
-        r"aluguel|preco|custa|valor|quanto (?:e|fica|sai)|rent|price|cost|how much|alquiler|"
-        r"precio|cuesta|cuanto",
-        _rent,
-    ),
+    (f"{_RENT}|{_HOW_MUCH}", _rent),
     (r"animais|animal|cachorros?|gatos?|pets?|dogs?|cats?|mascotas?|perros?", _pets),
     (
         r"quartos?|banheiros?|dormitorios?|suites?|bedrooms?|bathrooms?|habitacion\w*|banos?",
         _rooms,
     ),
     (
-        r"tamanho|metros?|metragem|size|square|sq|how big|tamano|superficie|pes quadrados",
+        r"tamanho|metros?(?= quadrados)|metragem|m2|size|square|sq|how big|tamano|superficie|"
+        r"pes quadrados",
         _size,
     ),
     (
         r"inclu\w+|contas?|agua|gas|luz|energia|internet|utilities|water|electricity|servicios",
         _utilities,
     ),
-    (r"disponivel|mudar|mudanca|available|move in|disponible|mudarme", _availability),
-    (r"contrato|prazo|meses|lease|months?|plazo", _lease),
     (
-        r"endereco|onde|localizacao|address|where|location|direccion|donde|ubicacion",
-        _address,
+        r"dispon\w+|available|availability|mudanca|move in|moving|"
+        r"mudar(?:me|nos)?(?! (?:a|o|as|os|de|algo)\b)",
+        _availability,
+    ),
+    (r"contrato|prazo|meses|lease|months?|plazo", _lease),
+    (r"endereco|onde|localizacao|address|where|location|direccion|donde|ubicacion", _address),
+    (
+        r"perto|longe|near\w*|close to|far|cerca de(?:l| la| los| las)|lejos|distanc\w+|a pe|"
+        r"walk\w*|metro|onibus|bus|autobus|train|trem|tren|transporte|transit|praia|playa|"
+        r"(?:the|to) beach|super(?:mercado|market)|aeroporto|airport|aeropuerto|restaurants?|"
+        r"restaurantes?|hospital|shopping|centro",
+        _distance,
     ),
     (
         r"contato|telefone|email|corretor\w*|imobiliaria|contact|phone|agent|contacto|"
@@ -329,21 +399,68 @@ _SUBJECTS: list[tuple[str, Callable[[Question], str]]] = [
         _contact,
     ),
     (
+        r"construid[oa]|construcao|built|how (?:old|new)|idade|antig[ua]o?|antiguedad|"
+        r"construccion",
+        _age,
+    ),
+    (r"fotos?|photos?|pictures?|imagens|imagenes|videos?", _photos),
+    (
         "|".join(
             [r"comodidades?|lazer|amenit\w+|features", *(words for words, _ in AMENITY_WORDS)]
         ),
         _amenities,
     ),
 ]
+_ABOUT = re.compile(
+    r"\b(?:fale|fala|conte|conta|detalh\w+|mais (?:sobre|informac\w+)|saber mais|resum\w+|"
+    r"descr\w+|tell me|more about|details?|summary|info\w*|hablame|cuentame|detalles?|"
+    r"mas (?:sobre|informacion)|saber mas)\b"
+)
+
+
+def _asks(words: str, text: str) -> bool:
+    return bool(re.search(rf"\b(?:{words})\b", text))
 
 
 def about_listing(message: str) -> bool:
-    """Tell whether a message asks something that a listing can answer."""
-    return any(re.search(rf"\b(?:{words})\b", plain(message)) for words, _ in _SUBJECTS)
+    """Tell whether a message asks something about a home."""
+    text, subjects = plain(message), [words for words, _ in _SUBJECTS]
+    return any(_asks(words, text) for words in [*(topic.words for topic in TOPICS), *subjects])
+
+
+def _compose(q: Question, answers: list[str]) -> str:
+    """Join the answers, with everything the listing does not say in one sentence at the end."""
+    said = [answer for answer in answers if not isinstance(answer, Gap)]
+    if gaps := [answer for answer in answers if isinstance(answer, Gap)]:
+        said.append(
+            q.say(
+                "The listing does not mention {gaps}. The listing office can confirm it.",
+                "O anúncio não informa {gaps}. A imobiliária pode confirmar.",
+                "El anuncio no informa {gaps}. La inmobiliaria puede confirmarlo.",
+                gaps=join(gaps, q.language),
+            )
+        )
+    return " ".join(said)
+
+
+def _answers(q: Question) -> list[str]:
+    """Answer up to three subjects of the message, and name what nobody can answer."""
+    text, missing, other_price = q.text, [], False
+    for topic in TOPICS:
+        # The words leave the text: "seguro fiança" is not about safety, nor "luz natural" a bill.
+        text, found = re.subn(rf"\b(?:{topic.words})(?!\w)", " ", text)
+        if found:
+            missing.append(q.quote(topic.quote) or q.missing(topic.en, topic.pt, topic.es))
+            other_price = other_price or topic.money
+    asked = [answer for words, answer in _SUBJECTS if _asks(words, text)]
+    rent_named = _asks(_RENT, text) or _asks(_WITH_FEES, q.text)
+    if _rent in asked and (_fair_price in asked or (other_price and not rent_named)):
+        asked.remove(_rent)
+    return [answer(q) for answer in asked[:3]] + missing[:3]
 
 
 async def answer_property(deps: AgentDeps) -> Outcome:
-    """Answer up to three subjects of the message with what the listing says."""
+    """Answer with what the listing says, or say that the question was not understood."""
     language, listing = deps.state.language, deps.listing
     if listing is None:
         return {
@@ -353,20 +470,25 @@ async def answer_property(deps: AgentDeps) -> Outcome:
         }[language]
     today = deps.visits.now(listing).date()
     question = Question(plain(deps.message), listing, deps.similar, today, language)
-    asked = [fn for words, fn in _SUBJECTS if re.search(rf"\b(?:{words})\b", question.text)]
-    if _fair_price in asked and _rent in asked:
-        asked.remove(_rent)  # the comparison already mentions the rent
-    if asked:
-        return " ".join(answer(question) for answer in asked[:3])
-    title = home(listing, language)
-    return " ".join(
-        [
-            f"{title[0].upper()}{title[1:]}.",
-            *(answer(question) for answer in (_rent, _rooms, _size)),
-            question.say(
-                "Ask me about pets, amenities, what is included, the lease or a visit.",
-                "Pode perguntar sobre animais, comodidades, contas incluídas, contrato ou visita.",
-                "Pregúntame por mascotas, comodidades, servicios incluidos, contrato o visita.",
-            ),
-        ]
+    if answers := _answers(question):
+        return _compose(question, answers)
+    if not (_ABOUT.search(question.text) or result_reference(deps.message)):
+        return question.say(
+            "I did not understand the question. I can tell you about the rent, pets, amenities, "
+            "what is included, the lease or a visit.",
+            "Não entendi a pergunta. Posso falar sobre aluguel, animais, comodidades, contas "
+            "incluídas, contrato ou visita.",
+            "No entendí la pregunta. Puedo hablarte del alquiler, mascotas, comodidades, "
+            "servicios incluidos, contrato o visita.",
+        )
+    summary = _compose(question, [answer(question) for answer in (_rent, _rooms, _size)])
+    return question.say(
+        "About {home}: {summary} Ask me about pets, amenities, what is included, the lease or a "
+        "visit.",
+        "Sobre {home}: {summary} Pode perguntar sobre animais, comodidades, contas incluídas, "
+        "contrato ou visita.",
+        "Sobre {home}: {summary} Pregúntame por mascotas, comodidades, servicios incluidos, "
+        "contrato o visita.",
+        home=home(listing, language),
+        summary=summary[0].lower() + summary[1:],
     )

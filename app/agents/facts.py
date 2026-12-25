@@ -99,7 +99,8 @@ def full(listing: Property, today: date) -> str:
         f"Available: {available}",
         f"Days on the market: {UNKNOWN if listing.days_on_market is None else listing.days_on_market}",
         f"Listing office: {_contact(listing)}",
-        "Deposit, fees, parking price, furniture and floor: not informed",
+        "Deposit, fees, number and price of parking spaces, furniture, floor, elevator, smoking "
+        f"rules, distances and photos: {UNKNOWN}",
     ]
     return "\n".join(lines)
 

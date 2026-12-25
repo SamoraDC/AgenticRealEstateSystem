@@ -56,6 +56,13 @@ def money(value: float, language: Language) -> str:
     return f"${amount}" if language == "en" else f"US$ {amount}"
 
 
+def area(feet: float, language: Language) -> str:
+    """Write a size in the unit that people of each language use."""
+    if language == "en":
+        return f"{number(round(feet), language)} sq ft"
+    return f"{number(round(feet * 0.092903), language)} m²"
+
+
 def day_name(day: date, language: Language) -> str:
     """Return the day of the week."""
     return _WEEKDAYS[language].split()[day.weekday()]

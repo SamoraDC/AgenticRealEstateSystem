@@ -5,18 +5,32 @@ import re
 from app.agents.base import Outcome
 from app.agents.deps import AgentDeps
 from app.data import DataSourceError
+from app.data.source import SortOrder
 from app.models import SearchCriteria
 from app.nlu import Language, parse_search, plain, read_intent
-from app.texts.formats import AMENITIES, TYPES, Text, join, money, name, number
-from app.tools import FilterName, SearchReport, SearchRequest, run_search
+from app.texts.formats import AMENITIES, TYPES, Text, area, join, money, name, number
+from app.tools import (
+    CannotHandOver,
+    FilterName,
+    SearchReport,
+    SearchRequest,
+    hand_over,
+    run_search,
+)
 
 _MORE = re.compile(
     r"\b(?:mais opcoes|mostr\w+ mais|ver mais|outras opcoes|more options|show (?:me )?more|"
     r"other options|mas opciones|ver mas|muestrame mas|otras opciones|next|proximas?)\b"
 )
 _CHEAPER = re.compile(r"\b(?:mais barat\w+|cheaper|less expensive|mas barat\w+|mas economic\w+)\b")
-_LARGEST = re.compile(r"\b(?:maior(?:es)?|largest|biggest|mas grandes?)\b")
-_NEWEST = re.compile(r"\b(?:mais recentes?|newest|latest|mas recientes?)\b")
+_SIMILAR = re.compile(r"\b(?:parecid[oa]s?|semelhantes?|similar(?:es)?|like (?:this|it|that))\b")
+_YES = re.compile(r"(?:sim|quero|claro|yes|sure|please|si|por favor|ok|quiero|[\s,.!])+")
+_ORDERS: list[tuple[re.Pattern[str], SortOrder]] = [
+    (re.compile(r"\b(?:maior(?:es)?|largest|biggest|mas grandes?)\b"), "largest"),
+    (re.compile(r"\b(?:mais recentes?|newest|latest|mas recientes?)\b"), "newest"),
+    # "The cheapest" asks for an order. "Cheaper" asks for less than what is on screen.
+    (re.compile(r"\b(?:(?:o|a|os|as|el|la|los|las) ma[i]?s barat\w+|cheapest)\b"), "cheapest"),
+]
 _START_OVER = re.compile(
     r"\b(?:nova busca|comecar de novo|do zero|start over|new search|nueva busqueda|de cero)\b"
 )
@@ -62,6 +76,11 @@ _TEXTS: dict[str, Text] = {
         "exemplo: 2 quartos em Brickell até US$ 6.000 com piscina.",
         "es": "Puedo buscar por zona, alquiler, habitaciones, tipo, comodidades y mascotas. Por "
         "ejemplo: 2 habitaciones en Brickell hasta US$ 6.000 con piscina.",
+    },
+    "which": {
+        "en": "Which one? Tell me its number, from 1 to {n}.",
+        "pt": "Qual delas? Me diga o número, de 1 a {n}.",
+        "es": "¿Cuál? Dime el número, del 1 al {n}.",
     },
     "choose_first": {
         "en": "To visit a home we need to choose one first. Which area and price do you have in "
@@ -138,31 +157,56 @@ _TEXTS: dict[str, Text] = {
 }
 
 
+_ROOMS: dict[Language, tuple[str, str, str]] = {  # both limits, only the lower, only the upper
+    "en": ("{low:g} to {high:g} {rooms}", "{low:g} or more {rooms}", "up to {high:g} {rooms}"),
+    "pt": ("{low:g} a {high:g} {rooms}", "{low:g} ou mais {rooms}", "até {high:g} {rooms}"),
+    "es": ("{low:g} a {high:g} {rooms}", "{low:g} o más {rooms}", "hasta {high:g} {rooms}"),
+}
+
+
+def _rooms(
+    low: float | None, high: float | None, noun: str, plural: str, language: Language
+) -> str:
+    """Write "2 quartos", "2 a 3 quartos", "3 ou mais quartos" or "até 2 quartos"."""
+    if low is not None and low == high:
+        return f"{low:g} {noun if low == 1 else plural}"
+    both, least, most = _ROOMS[language]
+    form = most if not low else least if high is None else both
+    return form.format(low=low, high=high, rooms=plural)
+
+
 def describe_filters(criteria: SearchCriteria, language: Language) -> str:
     """Return the filters as the end of a sentence, such as " em Brickell, com 2 quartos"."""
-    words = {
-        "en": ("in", "up to", "from", "with", "bedroom", "bedrooms", "or more", "bathrooms"),
-        "pt": ("em", "até", "a partir de", "com", "quarto", "quartos", "ou mais", "banheiros"),
-        "es": ("en", "hasta", "desde", "con", "habitación", "habitaciones", "o más", "baños"),
+    place, most, least, having = {
+        "en": ("in", "up to", "from", "with"),
+        "pt": ("em", "até", "a partir de", "com"),
+        "es": ("en", "hasta", "desde", "con"),
     }[language]
-    place, most, least, having, room, rooms, or_more, baths = words
+    bedrooms, bathrooms = {
+        "en": (("bedroom", "bedrooms"), ("bathroom", "bathrooms")),
+        "pt": (("quarto", "quartos"), ("banheiro", "banheiros")),
+        "es": (("habitación", "habitaciones"), ("baño", "baños")),
+    }[language]
     found = []
     if criteria.property_type:
         kind = name(TYPES, criteria.property_type, language)
         found.append({"en": "of type", "pt": "do tipo", "es": "de tipo"}[language] + f" {kind}")
     if criteria.city:
         found.append(f"{place} {criteria.city}")
-    low, high = criteria.min_bedrooms, criteria.max_bedrooms
-    if low is not None and low == high and low > 0:
-        found.append(f"{having} {low:g} {room if low == 1 else rooms}")
-    elif low:
-        found.append(f"{having} {low:g} {rooms} {or_more}")
-    if criteria.min_bathrooms:
-        found.append(f"{having} {criteria.min_bathrooms:g} {baths} {or_more}")
-    if criteria.min_price is not None:
-        found.append(f"{least} {money(criteria.min_price, language)}")
-    if criteria.max_price is not None:
-        found.append(f"{most} {money(criteria.max_price, language)}")
+    for low, high, nouns in (
+        (criteria.min_bedrooms, criteria.max_bedrooms, bedrooms),
+        (criteria.min_bathrooms, criteria.max_bathrooms, bathrooms),
+    ):
+        if low or high:
+            found.append(f"{having} {_rooms(low, high, *nouns, language)}")
+    for low, high, written in (
+        (criteria.min_price, criteria.max_price, money),
+        (criteria.min_square_footage, criteria.max_square_footage, area),
+    ):
+        if low is not None:
+            found.append(f"{least} {written(low, language)}")
+        if high is not None:
+            found.append(f"{most} {written(high, language)}")
     if criteria.amenities:
         items = [name(AMENITIES, item, language) for item in criteria.amenities]
         found.append(f"{having} {join(items, language)}")
@@ -207,21 +251,24 @@ def _describe(report: SearchReport, language: Language) -> str:
 
 def _read(deps: AgentDeps) -> SearchRequest | None:
     """Turn the message into a search, or return None when it is about something else."""
-    text, state = plain(deps.message), deps.state
+    text, state, listing = plain(deps.message), deps.state, deps.listing
     found = parse_search(deps.message)
     remove = [filter_name for pattern, filter_name in _DROP if pattern.search(text)]
-    if _CHEAPER.search(text) and "max_price" not in found:
+    order: SortOrder | None = None
+    for pattern, wanted in _ORDERS:
+        if pattern.search(text):
+            order = wanted
+            break
+    cheaper = order != "cheapest" and _CHEAPER.search(text) and "max_price" not in found
+    if cheaper:
         prices = [p.price for p in deps.results.values() if p.price]
-        reference = deps.listing.price if deps.listing else min(prices, default=None)
-        if reference:
+        if reference := (listing.price if listing else min(prices, default=None)):
             found["max_price"] = int(reference) - 1
-        if deps.listing and not state.criteria.active():
-            # The chat began at a listing: look for something like it, only cheaper.
-            found = {"city": deps.listing.city, "state": deps.listing.state} | found
-            if deps.listing.bedrooms is not None:
-                rooms = int(deps.listing.bedrooms)
-                found = {"min_bedrooms": rooms, "max_bedrooms": rooms} | found
-    order = "largest" if _LARGEST.search(text) else "newest" if _NEWEST.search(text) else None
+    if listing and (_SIMILAR.search(text) or (cheaper and not state.criteria.active())):
+        found = {"city": listing.city, "state": listing.state} | found
+        if listing.bedrooms is not None:
+            rooms = int(listing.bedrooms)
+            found = {"min_bedrooms": rooms, "max_bedrooms": rooms} | found
     if found or remove or order:
         start_over = bool(_START_OVER.search(text))
         return SearchRequest(**found, remove=remove, order=order, start_over=start_over)
@@ -230,9 +277,22 @@ def _read(deps: AgentDeps) -> SearchRequest | None:
     return None
 
 
+def _accept(deps: AgentDeps) -> Outcome:
+    """Answer "yes" to "which of them would you like to know more about?"."""
+    count, language = len(deps.state.result_ids), deps.state.language
+    if count == 1:
+        try:
+            return hand_over(deps, "property_agent", "wants to know more about the result", 1)
+        except CannotHandOver:
+            pass
+    return _TEXTS["which" if count else "help"][language].format(n=count)
+
+
 async def answer_search(deps: AgentDeps) -> Outcome:
     """Search what the message asks for, or explain what can be asked."""
     language = deps.state.language
+    if deps.state.total_found and _YES.fullmatch(plain(deps.message)):
+        return _accept(deps)
     request = _read(deps)
     if request is None:
         wants_visit = read_intent(deps.message) == "visit"
