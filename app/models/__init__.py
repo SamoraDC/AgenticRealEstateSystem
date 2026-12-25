@@ -1,46 +1,14 @@
-"""
-Modelos de dados para o sistema agêntico.
-"""
+"""Domain models shared by the API, the agents and the data layer."""
 
-from .property import (
-    Property,
-    PropertyType,
-    PropertyStatus,
-    Address,
-    Features,
-    SearchCriteria,
-    SearchResult
-)
-from .user import (
-    UserProfile,
-    ConversationMessage
-)
-from .appointment import (
-    Appointment,
-    AppointmentStatus
-)
-from .response import (
-    AgentResponse
-)
+from .appointment import Appointment, AppointmentRequest, TimeSlot
+from .property import Amenity, Property, PropertyType, SearchCriteria
 
 __all__ = [
-    # Property models
-    "Property",
-    "PropertyType", 
-    "PropertyStatus",
-    "Address",
-    "Features",
-    "SearchCriteria",
-    "SearchResult",
-    
-    # User models
-    "UserProfile",
-    "ConversationMessage",
-    
-    # Appointment models
+    "Amenity",
     "Appointment",
-    "AppointmentStatus",
-    
-    # Response models
-    "AgentResponse"
-] 
+    "AppointmentRequest",
+    "Property",
+    "PropertyType",
+    "SearchCriteria",
+    "TimeSlot",
+]

@@ -1,15 +1,19 @@
-"""
-Data layer for property and appointment management.
+"""Listings, visits and the SQLite file behind them."""
 
-Supports both mock and real API implementations with transparent switching.
-"""
-
-from app.data.data_manager import DataManager, DataMode
-from app.data.base_services import PropertyServiceProtocol, AppointmentServiceProtocol
+from .catalogue import LocalCatalogue
+from .database import Database
+from .rentcast import RentCastSource
+from .source import DataSourceError, DataSourceUnavailable, PropertySource, UnsupportedSearch
+from .visits import VisitBook, VisitProblem
 
 __all__ = [
-    "DataManager",
-    "DataMode",
-    "PropertyServiceProtocol",
-    "AppointmentServiceProtocol",
+    "DataSourceError",
+    "DataSourceUnavailable",
+    "Database",
+    "LocalCatalogue",
+    "PropertySource",
+    "RentCastSource",
+    "UnsupportedSearch",
+    "VisitBook",
+    "VisitProblem",
 ]
