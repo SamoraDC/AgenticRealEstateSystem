@@ -55,6 +55,26 @@ async def test_filters_survive_and_only_the_change_is_sent() -> None:
     assert (criteria.city, criteria.max_price, criteria.pets) == ("Brickell", 6000, "dog")
 
 
+async def test_a_long_list_keeps_the_numbers_that_are_on_the_screen() -> None:
+    more = call("search_properties", more=True)
+    script = Script(
+        call("search_properties", min_bedrooms=1),
+        "Aqui estão as primeiras opções.",
+        more,
+        "Aqui estão mais opções.",
+        more,
+        "E aqui outras opções.",
+        "A opção 12 fica perto do centro.",
+    )
+    chat = service(script)
+    reply = await say(chat, "a partir de 1 quarto", "mais opções", "mais opções", "qual compensa?")
+    state = chat.load(reply.session_id)
+    assert len(state.result_ids) == 15
+    twelfth = await LocalCatalogue().get(state.result_id(12))
+    assert f"12. {twelfth.formatted_address}" in script.prompt()
+    assert "\n1. " not in script.prompt()  # only the end of a long list is sent
+
+
 async def test_the_next_agent_gets_the_words_and_reads_the_facts_again() -> None:
     script = Script(
         BRICKELL,

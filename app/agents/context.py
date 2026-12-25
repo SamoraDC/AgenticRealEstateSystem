@@ -24,6 +24,7 @@ from .deps import AgentDeps
 
 HISTORY_TOKENS = 1200
 _STEP = 4  # messages dropped at a time, so the beginning stays identical for some turns
+_LISTED = 10  # results described in the context
 _LANGUAGES = {"en": "English", "pt": "Brazilian Portuguese", "es": "Spanish"}
 _TAGS = re.compile(r"</?\s*(?:context|customer_message|advertiser_text)\b[^>]*>", re.IGNORECASE)
 
@@ -78,7 +79,10 @@ def _results(deps: AgentDeps) -> list[str]:
         title = "Results on screen, from an earlier search (the last one found nothing)"
     else:
         title = f"Results on screen, {state.order} first, out of {state.total_found} found"
-    return [f"{title}:", facts.result_list(state.result_ids[-10:], deps.results)]
+    first = max(1, len(state.result_ids) - _LISTED + 1)
+    if first > 1:
+        title += f". Numbers 1 to {first - 1} are also on screen, but not repeated here"
+    return [f"{title}:", facts.result_list(state.result_ids, deps.results, first)]
 
 
 def _search_context(deps: AgentDeps) -> list[str]:
