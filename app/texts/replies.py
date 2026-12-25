@@ -6,7 +6,7 @@ from app.models import Appointment, Property
 from app.nlu import Language
 from app.orchestration.state import AgentName, ConversationState, VisitDraft
 
-from .formats import TYPES, clock, join, long_date, money, name
+from .formats import TYPES, clock, join, long_date, money, name, short_date
 
 _WELCOME: dict[AgentName, dict[Language, str]] = {
     "search_agent": {
@@ -72,7 +72,7 @@ def welcome(
     return _WELCOME[agent][language].format(
         home=home(listing, language),
         price=price,
-        days=join([long_date(day, language) for day in days], language),
+        days=join([short_date(day, language) for day in days], language),
     )
 
 

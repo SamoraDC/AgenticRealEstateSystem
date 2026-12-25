@@ -82,6 +82,23 @@ async def test_mike_passes_questions_about_the_home_to_emma() -> None:
     assert "elevador" in reply.message.content
 
 
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("pt", "segunda-feira (28/12), terça-feira (29/12) e quarta-feira (30/12)"),
+        ("en", "Monday (12/28), Tuesday (12/29) and Wednesday (12/30)"),
+        ("es", "lunes (28/12), martes (29/12) y miércoles (30/12)"),
+    ],
+)
+async def test_a_list_of_days_is_easy_to_read(language, expected) -> None:
+    chat = service()
+    start = await chat.start(
+        mode="mock", language=language, agent="scheduling_agent", property_id="prop_010"
+    )
+    assert expected in start.message.content
+    assert expected in (await chat.chat(start.session_id, "?")).message.content
+
+
 @pytest.mark.parametrize("greeting", ["Oi!", "Hello", "Buenos días"])
 async def test_a_greeting_is_answered_with_a_greeting(greeting) -> None:
     language = {"Oi!": "pt", "Hello": "en", "Buenos días": "es"}[greeting]

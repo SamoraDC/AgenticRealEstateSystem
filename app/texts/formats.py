@@ -77,6 +77,12 @@ def long_date(day: date, language: Language) -> str:
     return f"{weekday}{separator}{day.day} de {month}"
 
 
+def short_date(day: date, language: Language) -> str:
+    """Write "Tuesday (12/29)", for lists of days."""
+    numbers = f"{day.month}/{day.day}" if language == "en" else f"{day:%d/%m}"
+    return f"{day_name(day, language)} ({numbers})"
+
+
 def clock(at: time, language: Language) -> str:
     """Write a time as people of each language do."""
     if language == "en":

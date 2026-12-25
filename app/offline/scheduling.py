@@ -7,7 +7,7 @@ from app.agents.deps import AgentDeps
 from app.data import VisitProblem
 from app.models import Appointment
 from app.nlu import Language, parse_date, parse_period, parse_time
-from app.texts.formats import Text, clock, join, long_date
+from app.texts.formats import Text, clock, join, long_date, short_date
 from app.tools import CannotHandOver, free_hours, hand_over, propose_visit
 
 from .property import about_listing
@@ -102,9 +102,9 @@ def _days(deps: AgentDeps, at: time | None = None) -> str:
     if at:
         matching = [day for day in days if at in free_hours(deps, day)]
         if matching:
-            text = join([long_date(day, language) for day in matching[:3]], language)
+            text = join([short_date(day, language) for day in matching[:3]], language)
             return _DAYS_AT[language].format(hour=clock(at, language), days=text)
-    text = join([long_date(day, language) for day in days[:3]], language)
+    text = join([short_date(day, language) for day in days[:3]], language)
     return _DAYS[language].format(days=text)
 
 
