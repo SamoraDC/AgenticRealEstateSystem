@@ -14,7 +14,7 @@
 
 ```python
 rentcast_api_key: str = Field(
-    default="01e1101b77c54f1b8e804ba212a4ccfc",  # 🔴 PUBLICLY EXPOSED
+    default="<redacted, revoke this key at RentCast>",  # 🔴 PUBLICLY EXPOSED
     description="Chave da API RentCast"
 )
 ```
