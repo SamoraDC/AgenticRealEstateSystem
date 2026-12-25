@@ -9,9 +9,8 @@ rules answer from the state as it was, so half a search or half a booking never 
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import TypedDict
+from typing import Any, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
@@ -137,9 +136,7 @@ async def _answer(
     return await offline_answer(deps), deps
 
 
-def _agent_node(
-    name: AgentName,
-) -> Callable[[TurnState, Runtime[TurnServices]], Awaitable[Command[str]]]:
+def _agent_node(name: AgentName) -> Any:
     async def node(state: TurnState, runtime: Runtime[TurnServices]) -> Command[str]:
         services = runtime.context
         outcome, deps = await _answer(name, state, services)
@@ -185,17 +182,15 @@ async def run_turn(
     loop = asyncio.get_running_loop()
     services.deadline = loop.time() + services.settings.turn_timeout_seconds
     try:
-        return await SWARM.ainvoke(
-            TurnState(
-                message=message,
-                action=action,
-                conversation=conversation,
-                came_from=None,
-                already_ran=(),
-                shown=[],
-                reply="",
-            ),
-            context=services,
+        start = TurnState(
+            message=message,
+            action=action,
+            conversation=conversation,
+            came_from=None,
+            already_ran=(),
+            shown=[],
+            reply="",
         )
+        return cast(TurnState, await SWARM.ainvoke(start, context=services))
     finally:
         services.trace.seconds = time.perf_counter() - started

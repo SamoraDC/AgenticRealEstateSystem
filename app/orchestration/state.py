@@ -10,6 +10,7 @@ from typing import Literal, get_args
 
 from pydantic import BaseModel, Field
 
+from app.data.source import SortOrder
 from app.models import SearchCriteria
 from app.models.base import ApiModel
 from app.nlu import Language
@@ -22,8 +23,6 @@ DISPLAY_NAMES: dict[AgentName, str] = {
     "property_agent": "Emma",
     "scheduling_agent": "Mike",
 }
-
-SortOrder = Literal["cheapest", "largest", "newest"]
 
 
 class Message(ApiModel):

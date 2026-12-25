@@ -181,7 +181,7 @@ class ChatService:
     ) -> ChatReply:
         known = await source.known([*state.result_ids, *filter(None, [state.selected_id])])
         selected = known.get(state.selected_id or "")
-        wants_time = state.active_agent == "scheduling_agent" and selected is not None
+        visiting = selected if state.active_agent == "scheduling_agent" else None
         cards = []
         for number in shown or []:
             listing = known.get(state.result_id(number) or "")
@@ -201,7 +201,7 @@ class ChatService:
             total_found=state.total_found,
             selected=selected,
             visit_draft=state.visit_draft,
-            suggestions=suggestions(state, self._free_times(selected) if wants_time else []),
+            suggestions=suggestions(state, self._free_times(visiting) if visiting else []),
             answered_by="model" if by_model else "rules",
         )
 

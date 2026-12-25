@@ -1,97 +1,88 @@
-"""
-Sistema Agêntico de IA para Busca e Agendamento de Imóveis
+"""Talk to the agents in the terminal: ``uv run python main.py --language pt``."""
 
-Ponto de entrada principal do sistema usando arquitetura LangGraph-Swarm.
-"""
-
+import argparse
 import asyncio
 import logging
-from typing import Dict, Any
+import sys
 
-from app.utils.logging import setup_logging
-from app.utils.container import DIContainer
-from app.utils.logfire_config import setup_logfire, log_system_startup, log_system_shutdown
-from app.utils.langsmith_config import setup_langsmith
-from app.orchestration.swarm import SwarmOrchestrator
-from config.settings import get_settings
+from app.data import DataSourceError
+from app.nlu import LANGUAGES
+from app.orchestration.service import ChatReply, ChatService
+from app.services import open_services
+from config import get_settings
+
+_LEAVE = {"exit", "quit", "sair", "salir"}
 
 
-async def main() -> None:
-    """Ponto de entrada principal da aplicação."""
-    
-    # Configurar logging
-    logger = setup_logging()
-    logger.info("STARTUP: Iniciando Sistema Agêntico de Imóveis")
-    
-    # Carregar configurações
+def _arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Talk to the rental agents in the terminal.")
+    parser.add_argument("--language", choices=LANGUAGES, default="en")
+    parser.add_argument(
+        "--mode", choices=("mock", "real"), help="mock is the local catalogue, real is RentCast"
+    )
+    parser.add_argument("--trace", action="store_true", help="show how each answer was made")
+    return parser.parse_args()
+
+
+def _show(reply: ChatReply) -> None:
+    for move in reply.handoffs:
+        print(f"  [{move.source} -> {move.target}]")
+    print(f"{reply.agent_name}: {reply.message.content}")
+    for card in reply.results:
+        home = card.listing
+        price = f"$ {home.price:,}" if home.price else "price not informed"
+        print(f"  {card.number}. {home.property_type}, {home.formatted_address}: {price}")
+    if reply.suggestions:
+        print(f"  ({' | '.join(reply.suggestions)})")
+
+
+def _show_trace(chat: ChatService) -> None:
+    trace = chat.traces.latest(1)[0]
+    calls = [f"{call['model']} {call['error'] or 'ok'}" for call in trace["model_calls"]]
+    tools = [f"{tool['name']}: {tool['result']}" for tool in trace["tool_calls"]]
+    print(f"  route: {trace['route'].get('source')}, {trace['route'].get('detail')}")
+    print(f"  models: {', '.join(calls) or 'none'}")
+    print(f"  tools: {', '.join(tools) or 'none'}")
+    print(f"  corrected: {', '.join(trace['guardrails']) or 'nothing'}")
+
+
+async def _talk(arguments: argparse.Namespace) -> int:
     settings = get_settings()
-    
-    # Configurar Logfire para observabilidade
-    logfire_success = setup_logfire()
-    if logfire_success:
-        logger.info("SUCCESS: Logfire configurado para observabilidade")
-        log_system_startup()
-    else:
-        logger.warning("WARNING: Logfire não configurado - continuando sem observabilidade avançada")
-    
-    # Configurar LangSmith para tracing LangGraph
-    langsmith_success = setup_langsmith()
-    if langsmith_success:
-        logger.info("SUCCESS: LangSmith configurado para tracing LangGraph")
-    else:
-        logger.warning("WARNING: LangSmith não configurado - continuando sem tracing LangGraph")
-    
-    # Configurar container de DI
-    container = DIContainer()
-    await container.setup(settings)
-    
-    try:
-        # Inicializar orquestrador swarm
-        orchestrator = container.get(SwarmOrchestrator)
-        
-        # Exemplo de uso
-        initial_message = {
-            "messages": [
-                {
-                    "role": "user", 
-                    "content": "Olá! Estou procurando um apartamento de 2 quartos em Copacabana até R$ 4000."
-                }
-            ]
-        }
-        
-        logger.info("PROCESS: Processando solicitação inicial...")
-        
-        # Processar com streaming e mostrar resultados detalhados
-        chunk_count = 0
-        async for chunk in orchestrator.process_stream(initial_message):
-            chunk_count += 1
-            
-            # Verificar se é resposta de um agente específico
-            for agent_name in ["search_agent", "property_agent", "scheduling_agent"]:
-                if agent_name in chunk:
-                    agent_data = chunk[agent_name]
-                    messages = agent_data.get("messages", [])
-                    if messages:
-                        content = messages[-1].get("content", "")
-                        logger.info(f"AGENT {agent_name.upper()}: {content[:150]}...")
-                    break
-            else:
-                # Chunk genérico
-                logger.info(f"CHUNK #{chunk_count}: {list(chunk.keys())}")
-        
-        logger.info(f"SUCCESS: Sistema processou {chunk_count} chunks com sucesso!")
-        logger.info("READY: Sistema Agêntico de Imóveis está operacional e pronto!")
-        
-    except Exception as e:
-        logger.error(f"ERROR: Erro durante inicialização: {e}")
-        raise
-    
-    finally:
-        # Log system shutdown
-        log_system_shutdown()
-        logger.info("SHUTDOWN: Sistema finalizado")
-        await container.cleanup()
+    logging.basicConfig(level="ERROR")
+    async with open_services(settings) as services:
+        chat = services.chat
+        try:
+            mode = arguments.mode or settings.data_mode
+            reply = await chat.start(mode=mode, language=arguments.language)
+        except DataSourceError as error:
+            print(error, file=sys.stderr)
+            return 1
+        if chat.chain.model is None:
+            print("No model has a key in .env, so the answers are written by rules.")
+        _show(reply)
+        try:
+            while (message := (await asyncio.to_thread(input, "> ")).strip()).lower() not in _LEAVE:
+                if not message:
+                    continue
+                try:
+                    _show(await chat.chat(reply.session_id, message))
+                except DataSourceError as error:
+                    print(error)
+                    continue
+                if arguments.trace:
+                    _show_trace(chat)
+        except (EOFError, KeyboardInterrupt):
+            print()
+        chat.end(reply.session_id)
+    return 0
+
+
+def main() -> None:
+    """Run the terminal chat."""
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # old Windows consoles default to cp1252
+    sys.exit(asyncio.run(_talk(_arguments())))
 
 
 if __name__ == "__main__":
-    asyncio.run(main()) 
+    main()

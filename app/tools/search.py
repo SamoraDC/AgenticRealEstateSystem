@@ -1,17 +1,15 @@
 """Search of listings, built on the filters the customer already gave."""
 
 from dataclasses import dataclass, field
-from datetime import date
 from typing import Literal, get_args
 
 from pydantic import BaseModel, Field
 
 from app.agents.deps import AgentDeps
 from app.data.locations import areas_for, split_places
-from app.data.source import unverified_filters
+from app.data.source import SortOrder, in_order, unverified_filters
 from app.models import Amenity, Property, PropertyType, SearchCriteria
 from app.models.property import Pet
-from app.orchestration.state import SortOrder
 
 PAGE = 5
 MAX_WISHES = 6
@@ -116,20 +114,12 @@ def merge(current: SearchCriteria, request: SearchRequest) -> SearchCriteria:
     return SearchCriteria(**(values | changes))
 
 
-def _sorted(listings: list[Property], order: SortOrder) -> list[Property]:
-    if order == "largest":
-        return sorted(listings, key=lambda p: -(p.square_footage or 0))
-    if order == "newest":
-        return sorted(listings, key=lambda p: p.listed_date or date.min, reverse=True)
-    return listings  # sources already answer cheapest first
-
-
 async def run_search(deps: AgentDeps, request: SearchRequest) -> SearchReport:
     """Search, and save filters and results in the shared state."""
     state = deps.state
     criteria = state.criteria if request.more else merge(state.criteria, request)
     order = state.order if request.more else (request.order or state.order)
-    found = _sorted(await deps.source.search(criteria), order)
+    found = in_order(await deps.source.search(criteria), order)
     shown_before = len(state.result_ids) if request.more else 0
     page = found[shown_before : shown_before + PAGE]
 

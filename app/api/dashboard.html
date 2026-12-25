@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agents dashboard</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --muted: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11, 11, 11, .10);
+    --series: #257de0; --track: #cce3fd;
+    --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --muted: #9c9c9c;
+      --grid: #303030; --axis: #474747; --ring: rgba(255, 255, 255, .10);
+      --series: #338ced; --track: #0e3d7e;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 14px; margin: 0; }
+  .note { color: var(--muted); margin: 2px 0 12px; }
+  .muted { color: var(--muted); }
+  .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 8px; padding: 16px; margin-bottom: 16px; min-width: 0; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin-bottom: 16px; }
+  .tiles .card { margin: 0; }
+  .value { font-size: 26px; font-weight: 600; line-height: 1.25; }
+  .scroll { overflow-x: auto; margin: 0 -4px; padding: 0 4px; }  /* room for the focus ring */
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 500; color: var(--muted); }
+  th, td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--grid); vertical-align: top; white-space: nowrap; }
+  tbody tr:last-child > td { border-bottom: 0; }
+  .number { text-align: right; font-variant-numeric: tabular-nums; }
+  .state::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--good); }
+  .state.resting::before { background: var(--warning); border-radius: 1px; }
+  .state.refused::before { background: var(--critical); border-radius: 1px; transform: rotate(45deg); }
+  .turn { cursor: pointer; }
+  .turn:hover td { background: color-mix(in srgb, var(--series) 7%, transparent); }
+  .turn button { all: unset; cursor: pointer; }
+  .turn button:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; border-radius: 2px; }
+  .detail td { white-space: normal; }
+  .detail dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; }
+  .detail dt { color: var(--muted); }
+  .detail dd { margin: 0; overflow-wrap: anywhere; }
+  .chart { display: flex; align-items: flex-end; gap: 2px; height: 120px; border-bottom: 1px solid var(--axis); position: relative; }
+  .column { flex: 0 1 24px; min-width: 4px; height: 100%; display: flex; align-items: flex-end; outline: none; }
+  .column i { display: block; width: 100%; background: var(--series); border-radius: 4px 4px 0 0; min-height: 2px; }
+  .column:hover i, .column:focus-visible i { filter: brightness(1.18); }
+  .column:focus-visible { box-shadow: 0 0 0 2px var(--series); border-radius: 4px; }
+  .grid { position: absolute; inset: 0; pointer-events: none; }
+  .grid span { position: absolute; left: 0; right: 0; border-top: 1px solid var(--grid); color: var(--muted); font-size: 11px; line-height: 1; text-align: right; padding-top: 3px; }
+  .meter { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; margin: 8px 0; max-width: 420px; }
+  .meter i { display: block; height: 100%; background: var(--series); border-radius: 4px; }
+  #tip { position: fixed; z-index: 1; pointer-events: none; background: var(--surface); border: 1px solid var(--ring); border-radius: 6px; padding: 8px 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, .18); max-width: 280px; }
+  #tip strong { display: block; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Agents dashboard</h1>
+    <span class="muted" id="status" role="status">Loading</span>
+  </header>
+
+  <section class="tiles" id="tiles" aria-label="Totals since the server started"></section>
+
+  <section class="card">
+    <h2>Time to answer each message</h2>
+    <p class="note" id="chart-note">Seconds, from the oldest to the newest of the last 40 messages. The table below has the same numbers.</p>
+    <div class="chart" id="chart" hidden></div>
+    <p class="muted" id="chart-empty">No message yet. Open the chat and send one.</p>
+  </section>
+
+  <section class="card">
+    <h2>Models, in the order they are tried</h2>
+    <p class="note" id="next"></p>
+    <div class="scroll" id="models"></div>
+  </section>
+
+  <section class="card" id="rentcast" hidden>
+    <h2>RentCast requests this month</h2>
+    <div class="meter"><i></i></div>
+    <span id="rentcast-text"></span>
+  </section>
+
+  <section class="card">
+    <h2>Latest messages</h2>
+    <p class="note">Open a line to see what each agent read, which tools it used and what was corrected. What the customer wrote is not kept here.</p>
+    <div class="scroll" id="turns"></div>
+  </section>
+</main>
+<div id="tip" hidden></div>
+
+<script>
+const NAMES = { search_agent: "Alex", property_agent: "Emma", scheduling_agent: "Mike" };
+const opened = new Set();
+const byId = (id) => document.getElementById(id);
+const count = (n) => n >= 10000 ? new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n) : new Intl.NumberFormat("en").format(n);
+const seconds = (s) => s < 0.095 ? "under 0.1 s" : `${s.toFixed(1)} s`;
+const share = (part, whole) => whole ? `${Math.round(100 * part / whole)}%` : "none yet";
+
+function make(tag, attributes = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+    else if (value !== null && value !== false) node.setAttribute(name, value);
+  }
+  node.append(...children.map((child) => child instanceof Node ? child : String(child)));
+  return node;
+}
+
+function table(headers, rows) {
+  const head = headers.map(([text, number]) => make("th", { class: number ? "number" : null, scope: "col" }, text));
+  return make("table", {}, make("thead", {}, make("tr", {}, ...head)), make("tbody", {}, ...rows));
+}
+
+const cell = (text, number) => make("td", { class: number ? "number" : null }, text);
+
+function wait(total) {
+  if (total < 60) return `${total} s`;
+  if (total < 3600) return `${Math.round(total / 60)} min`;
+  return `${Math.round(total / 3600)} h`;
+}
+
+function drawTiles(data) {
+  const totals = { turns: 0, offline_turns: 0, model_calls: 0, input_tokens: 0, cached_tokens: 0, ...data.totals };
+  const sorted = [...data.durations].sort((a, b) => a - b);
+  const at = (part) => sorted.length ? seconds(sorted[Math.min(sorted.length - 1, Math.floor(part * sorted.length))]) : "none yet";
+  const perTurn = totals.turns ? (totals.model_calls / totals.turns).toFixed(1) : "none yet";
+  const tiles = [
+    ["Messages answered", count(totals.turns), `${count(data.conversations)} conversations kept`],
+    ["Written by the rules", share(totals.offline_turns, totals.turns), "when no model could answer"],
+    ["Model calls per message", perTurn, "each one spends free quota"],
+    ["Tokens read", count(totals.input_tokens), `${share(totals.cached_tokens, totals.input_tokens)} from the prompt cache`],
+    ["Typical time", at(0.5), `19 of 20 messages in ${at(0.95)}`],
+  ];
+  byId("tiles").replaceChildren(...tiles.map(([label, value, note]) =>
+    make("div", { class: "card" }, make("div", { class: "muted" }, label), make("div", { class: "value" }, value), make("div", { class: "muted" }, note))));
+}
+
+function path(turn) {
+  const names = turn.runs.map((run) => NAMES[run.agent] ?? run.agent);
+  return names.filter((name, i) => name !== names[i - 1]).join(" → ") || "none";
+}
+
+function showTip(target, turn) {
+  const tip = byId("tip"), box = target.firstChild.getBoundingClientRect();
+  tip.replaceChildren(
+    make("strong", {}, seconds(turn.seconds)),
+    make("div", {}, path(turn)),
+    make("div", { class: "muted" }, turn.answered_by === "offline" ? "rules" : turn.answered_by ?? "no answer"),
+    make("div", { class: "muted" }, new Date(turn.started_at).toLocaleTimeString()));
+  tip.hidden = false;
+  const left = Math.min(box.left, innerWidth - tip.offsetWidth - 8);
+  tip.style.left = `${Math.max(8, left)}px`;
+  tip.style.top = `${Math.max(8, box.top - tip.offsetHeight - 6)}px`;
+}
+
+function niceTop(highest) {
+  for (const top of [0.1, 0.5, 1, 2, 5, 10, 20, 30, 60]) if (highest <= top) return top;
+  return Math.ceil(highest / 60) * 60;
+}
+
+function drawChart(turns) {
+  const chart = byId("chart"), oldestFirst = [...turns].reverse();
+  chart.hidden = !turns.length;
+  byId("chart-empty").hidden = Boolean(turns.length);
+  if (!turns.length) return;
+  const top = niceTop(Math.max(...turns.map((turn) => turn.seconds)));
+  const lines = [1, 0.5].map((part) => make("span", { style: `top:${100 * (1 - part)}%` }, `${top * part} s`));
+  chart.replaceChildren(make("div", { class: "grid", "aria-hidden": "true" }, ...lines), ...oldestFirst.map((turn) => {
+    const show = (event) => showTip(event.currentTarget, turn), hide = () => { byId("tip").hidden = true; };
+    return make("div", { class: "column", tabindex: "0", role: "img", "aria-label": `${seconds(turn.seconds)}, ${path(turn)}`,
+      onpointerenter: show, onfocus: show, onpointerleave: hide, onblur: hide },
+      make("i", { style: `height:${100 * turn.seconds / top}%` }));
+  }));
+}
+
+function drawModels(data) {
+  byId("next").textContent = data.next_model === "offline"
+    ? (data.models.length ? "All of them are resting, so the rules answer for now." : "No provider has a key in .env, so the rules answer everything.")
+    : `The next message goes to ${data.next_model}.`;
+  const rows = data.models.map((model) => {
+    const refused = model.resting_seconds > 0 && /key|available/.test(model.reason ?? "");
+    const state = model.resting_seconds > 0 ? `${refused ? "off" : "resting"} for ${wait(model.resting_seconds)}: ${model.reason}` : "ready";
+    return make("tr", {}, cell(model.key),
+      make("td", {}, make("span", { class: `state ${refused ? "refused" : model.resting_seconds > 0 ? "resting" : ""}` }, state)),
+      cell(count(model.answers), true), cell(count(model.failures), true), cell(count(model.input_tokens), true),
+      cell(share(model.cached_tokens, model.input_tokens), true), cell(count(model.output_tokens), true),
+      cell(model.last_latency === null ? "none yet" : seconds(model.last_latency), true));
+  });
+  byId("models").replaceChildren(rows.length ? table([["Model"], ["State"], ["Answers", 1], ["Failures", 1], ["Tokens read", 1], ["Cached", 1], ["Tokens written", 1], ["Last time", 1]], rows) : "");
+}
+
+function details(turn) {
+  const list = make("dl"), add = (name, text) => text && list.append(make("dt", {}, name), make("dd", {}, text));
+  const pairs = (object) => Object.entries(object).map(([key, value]) => `${key} ${typeof value === "object" ? JSON.stringify(value) : value}`).join(", ");
+  add("Conversation", turn.session);
+  for (const run of turn.runs) add(`${NAMES[run.agent] ?? run.agent} read`, Object.keys(run.prompt_tokens).length ? `${pairs(run.prompt_tokens)} (estimated tokens)` : "");
+  for (const move of turn.handoffs) add("Handoff", pairs(move));
+  for (const tool of turn.tool_calls) add(tool.name, `${pairs(tool.arguments) || "no arguments"} → ${tool.result}`);
+  for (const call of turn.model_calls) add(call.model, call.error ? `${call.error} after ${seconds(call.seconds)}` : `${count(call.input_tokens)} tokens read (${count(call.cached_tokens)} cached), ${count(call.output_tokens)} written, ${seconds(call.seconds)}`);
+  for (const text of turn.guardrails) add("Corrected", text);
+  for (const text of turn.problems) add("Problem", text);
+  return list;
+}
+
+function drawTurns(turns) {
+  const headers = [["Time"], ["Route"], ["Agents"], ["Answered by"], ["Calls", 1], ["Tokens", 1], ["Tools", 1], ["Corrected", 1], ["Took", 1]];
+  const rows = turns.flatMap((turn) => {
+    const open = opened.has(turn.id), good = turn.model_calls.filter((call) => !call.error);
+    const toggle = () => { open ? opened.delete(turn.id) : opened.add(turn.id); drawTurns(turns); byId(`turn-${turn.id}`)?.focus(); };
+    const line = make("tr", { class: "turn", onclick: toggle },
+      make("td", {}, make("button", { id: `turn-${turn.id}`, "aria-expanded": String(open) }, new Date(turn.started_at).toLocaleTimeString())),
+      cell(turn.route.source ? `${turn.route.source}: ${turn.route.detail}` : "none"), cell(path(turn)),
+      cell(turn.answered_by === "offline" ? "rules" : turn.answered_by ?? "nobody"),
+      cell(count(good.length), true), cell(count(good.reduce((sum, call) => sum + call.input_tokens + call.output_tokens, 0)), true),
+      cell(count(turn.tool_calls.length), true), cell(count(turn.guardrails.length), true), cell(seconds(turn.seconds), true));
+    return open ? [line, make("tr", { class: "detail" }, make("td", { colspan: headers.length }, details(turn)))] : [line];
+  });
+  byId("turns").replaceChildren(rows.length ? table(headers, rows) : make("span", { class: "muted" }, "No message yet."));
+}
+
+function drawRentCast(usage) {
+  byId("rentcast").hidden = !usage;
+  if (!usage) return;
+  byId("rentcast").querySelector("i").style.width = `${Math.min(100, 100 * usage.requests / Math.max(1, usage.limit))}%`;
+  byId("rentcast-text").textContent = `${usage.requests} of ${usage.limit} used in ${usage.month}. At the limit, live search stops until next month.`;
+}
+
+let last = "";
+async function refresh() {
+  try {
+    const response = await fetch("/api/dashboard");
+    if (!response.ok) throw new Error(response.status);
+    const { data } = await response.json(), text = JSON.stringify(data);
+    byId("status").textContent = `Updated at ${new Date().toLocaleTimeString()}`;
+    if (text === last) return;
+    last = text;
+    drawTiles(data); drawChart(data.turns); drawModels(data); drawRentCast(data.rentcast); drawTurns(data.turns);
+  } catch {
+    byId("status").textContent = "The server did not answer. Trying again";
+  }
+}
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+</script>
+</body>
+</html>

@@ -124,11 +124,12 @@ def _calendar(deps: AgentDeps) -> list[str]:
             free = ", ".join(hours)
         lines.append(f"- {day} {day:%A}: {free}")
     today = visits.now(listing).date()
-    day, at = parse_date(deps.message, today, deps.state.language), parse_time(deps.message)
-    if day or at:
+    wanted, at = parse_date(deps.message, today, deps.state.language), parse_time(deps.message)
+    read = [f"{wanted} ({wanted:%A})"] if wanted else []
+    read += [f"{at:%H:%M}"] if at else []
+    if read:
         # Models are unreliable with "next Tuesday". The rules are not.
-        read = " ".join(filter(None, (day and f"{day} ({day:%A})", at and f"{at:%H:%M}")))
-        lines.append(f"Date or time read from the message: {read}")
+        lines.append(f"Date or time read from the message: {' '.join(read)}")
     return lines
 
 

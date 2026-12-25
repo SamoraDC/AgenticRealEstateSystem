@@ -137,6 +137,6 @@ async def answer_scheduling(deps: AgentDeps) -> Outcome:
         if period:
             hours = [hour for hour in hours if period[0] <= hour < period[1]] or hours
         if hours:
-            free = join([clock(hour, language) for hour in hours], language)
-            return _HOURS[language].format(day=long_date(day, language), hours=free)
+            offered = join([clock(hour, language) for hour in hours], language)
+            return _HOURS[language].format(day=long_date(day, language), hours=offered)
     return _days(deps, at)

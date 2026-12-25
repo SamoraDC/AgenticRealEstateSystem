@@ -1,12 +1,15 @@
 """What every source of listings offers, and the filtering they share."""
 
 from collections.abc import Iterable
-from typing import Protocol
+from datetime import date
+from typing import Literal, Protocol
 
 from app.models import Property, SearchCriteria
 from config.settings import DataMode
 
 from .locations import areas_for, normalise, split_places, state_code
+
+SortOrder = Literal["cheapest", "largest", "newest"]
 
 _PETS_ACCEPTED = {
     "dog": {"dogs_allowed", "dogs_and_cats_allowed", "small_pets_allowed"},
@@ -109,6 +112,15 @@ def matches(listing: Property, criteria: SearchCriteria, *, check_city: bool = T
 def cheapest_first(listings: Iterable[Property]) -> list[Property]:
     """Sort by rent, leaving listings without a price at the end."""
     return sorted(listings, key=lambda p: (p.price is None, p.price or 0, p.id))
+
+
+def in_order(listings: list[Property], order: SortOrder) -> list[Property]:
+    """Sort listings that a source already returned from the cheapest."""
+    if order == "largest":
+        return sorted(listings, key=lambda p: -(p.square_footage or 0))
+    if order == "newest":
+        return sorted(listings, key=lambda p: p.listed_date or date.min, reverse=True)
+    return listings
 
 
 def unverified_filters(listings: Iterable[Property], criteria: SearchCriteria) -> list[str]:
