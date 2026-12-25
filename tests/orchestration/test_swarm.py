@@ -9,7 +9,7 @@ from pydantic_ai.models.function import FunctionModel
 
 from app.data import LocalCatalogue
 from app.orchestration.service import ChatService
-from tests.support import Script, call, service
+from tests.support import QuietCatalogue, Script, call, service
 
 BRICKELL = call(
     "search_properties", city="Brickell", min_bedrooms=2, max_bedrooms=2, max_price=6000
@@ -53,6 +53,16 @@ async def test_filters_survive_and_only_the_change_is_sent() -> None:
     assert "Filters in use: place Brickell; rent up to $6,000; bedrooms 2" in script.prompt(2)
     criteria = chat.load(reply.session_id).criteria
     assert (criteria.city, criteria.max_price, criteria.pets) == ("Brickell", 6000, "dog")
+
+
+async def test_the_model_learns_which_filters_nobody_could_check() -> None:
+    search = call("search_properties", city="Brickell", amenities=["pool"], pets="dog")
+    script = Script(search, "Encontrei opções, mas a fonte não informa piscina nem animais.")
+    await say(service(script, source=QuietCatalogue()), "Brickell com piscina, tenho cachorro")
+    report = script.read()
+    assert "listings match. Filters: place Brickell.\n" in report
+    assert "does not publish this, so it was not checked: must have pool; accepts a dog." in report
+    assert "pets: not informed | amenities: not informed" in report
 
 
 async def test_a_long_list_keeps_the_numbers_that_are_on_the_screen() -> None:
@@ -158,6 +168,32 @@ async def test_an_impossible_hour_goes_back_to_the_model() -> None:
     reply = await say(chat, "domingo às 10h", agent="scheduling_agent", property_id="prop_010")
     assert "There are no visits on Sundays" in script.read()
     assert reply.visit_draft is None
+
+
+async def test_a_refused_day_is_not_suggested_to_the_model() -> None:
+    script = Script(call("prepare_visit", day="2026-12-30", hour="14:00"))
+    message = "terça não dá, pode ser quarta às 14h?"
+    await say(service(script), message, agent="scheduling_agent", property_id="prop_010")
+    assert "read from the message: 2026-12-30 (Wednesday) 14:00" in script.prompt()
+
+
+async def test_a_day_and_an_hour_are_not_asked_twice() -> None:
+    script = Script(
+        "Qual dia e horário ficam melhores para você?",
+        call("prepare_visit", day="2026-12-29", hour="14:00"),
+    )
+    chat = service(script)
+    reply = await say(chat, "terça às 14h", agent="scheduling_agent", property_id="prop_010")
+    assert "2026-12-29 at 14:00, which is free" in script.read()
+    assert str(reply.visit_draft.day) == "2026-12-29"
+    assert chat.traces.latest(1)[0]["guardrails"] == ["visit"]
+
+
+async def test_a_model_that_keeps_asking_does_not_hold_the_visit() -> None:
+    chat = service(Script("Qual dia você prefere?", "E qual horário?"))
+    reply = await say(chat, "terça às 14h", agent="scheduling_agent", property_id="prop_010")
+    assert reply.answered_by == "rules"
+    assert (str(reply.visit_draft.day), f"{reply.visit_draft.at:%H:%M}") == ("2026-12-29", "14:00")
 
 
 async def test_an_invented_amount_is_corrected_before_it_is_sent() -> None:

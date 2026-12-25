@@ -39,6 +39,18 @@ CLEAR = [
     ("anything similar?", "search"),
     ("is there another place like this?", "search"),
     ("¿hay algo similar?", "search"),
+    # Nothing but filters, with a place or a rent among them
+    ("studios em New York, NY", "search"),
+    ("2 quartos em Brickell", "search"),
+    ("apartamento 2 quartos até 3000", "search"),
+    ("casa 3 dormitórios em Coral Gables", "search"),
+    ("Apartamentos em Doral com piscina e academia, até US$ 4.000 por mês", "search"),
+    ("Brickell ou Downtown até 3 mil, que aceite cachorro", "search"),
+    ("apartment 2 bedrooms under 3000", "search"),
+    ("2 bedrooms in Brickell with a pool", "search"),
+    ("apartments in Austin, TX?", "search"),
+    ("casas en Doral con piscina", "search"),
+    ("un estudio en Wynwood hasta 2.500 al mes", "search"),
 ]
 
 UNCLEAR = [
@@ -65,9 +77,6 @@ UNCLEAR = [
     "não quero visitar ainda, só tirar dúvidas",
     "I don't want to schedule a visit yet",
     # A number that counts something is not the number of a result
-    "apartamento 2 quartos até 3000",
-    "casa 3 dormitórios em Coral Gables",
-    "apartment 2 bedrooms under 3000",
     "house 3 bed 2 bath",
     "casa 2 andares com quintal",
     "casa 10 minutos da praia",
@@ -94,6 +103,20 @@ UNCLEAR = [
     "is it more expensive than other listings?",
     "¿es más caro que otros inmuebles?",
     "o preço é parecido com o dos vizinhos?",
+    # Filters and something else, or filters that may describe the home on the screen
+    "studio em Brickell fica perto do metrô?",
+    "apartamento em Brickell, sexta às 10h",
+    "o studio em Brickell",
+    "a casa em Doral",
+    "a de Brickell com 2 quartos",
+    "apartamento 1203",
+    "3000 com garagem?",
+    "2 quartos por 3000?",
+    "aceita cachorro em Brickell?",
+    "apartamento em que andar?",
+    "2 quartos com piscina",
+    "com piscina e academia?",
+    "até 3000",
 ]
 
 

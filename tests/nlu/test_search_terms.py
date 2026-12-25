@@ -77,3 +77,13 @@ def test_reads_filters(message: str, expected: dict) -> None:
     found = parse_search(message)
     assert found == expected
     SearchCriteria(**found)  # the names and values are valid criteria
+
+
+@pytest.mark.parametrize("digits", ["9" * 400, "1" + ",000" * 200, "1." * 300])
+def test_a_wall_of_digits_is_not_an_amount(digits: str) -> None:
+    for sentence in (digits, f"até {digits}", f"between $2,000 and ${digits}", f"até {digits} m2"):
+        assert max(parse_search(sentence).values(), default=0) <= 2000
+
+
+def test_cents_do_not_change_an_amount() -> None:
+    assert parse_search("up to $3,500.50")["max_price"] == 3500

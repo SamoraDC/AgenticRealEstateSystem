@@ -11,7 +11,8 @@ from .base import Context, make_agent
 
 def describe(report: SearchReport) -> str:
     """Write the result of a search for the model."""
-    used = facts.filters(report.criteria)
+    applied, unchecked = report.by_evidence()
+    used = facts.filters(applied)
     if report.total == 0:
         lines = [f"No listing matches. Filters: {used}."]
         if report.known_areas:
@@ -33,8 +34,8 @@ def describe(report: SearchReport) -> str:
         lines.append(f"{report.total - report.last_number} more can be shown.")
     if report.not_checked:
         lines.append(
-            f"This source does not publish {' and '.join(report.not_checked)}, so tell the "
-            "customer that this filter was not checked."
+            "The source does not publish this, so it was not checked: "
+            f"{facts.filters(unchecked)}. Tell the customer."
         )
     return "\n".join(lines)
 

@@ -5,7 +5,7 @@ The agents and the offline replies use the same functions, so both obey the same
 
 from .handoff import CannotHandOver, Handoff, hand_over, resolve_listing
 from .search import FilterName, SearchReport, SearchRequest, run_search
-from .visits import free_hours, propose_visit
+from .visits import free_hours, propose_visit, read_when
 
 __all__ = [
     "CannotHandOver",
@@ -16,6 +16,7 @@ __all__ = [
     "free_hours",
     "hand_over",
     "propose_visit",
+    "read_when",
     "resolve_listing",
     "run_search",
 ]

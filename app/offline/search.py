@@ -4,7 +4,7 @@ import re
 
 from app.agents.base import Outcome
 from app.agents.deps import AgentDeps
-from app.data import DataSourceError
+from app.data import DataSourceUnavailable, UnsupportedSearch
 from app.data.source import SortOrder
 from app.models import SearchCriteria
 from app.nlu import Language, parse_search, plain, read_intent
@@ -142,21 +142,35 @@ _TEXTS: dict[str, Text] = {
         "es": "Este catálogo solo cubre {areas}.",
     },
     "not_checked": {
-        "en": "The source does not publish amenities or pet rules, so check them with the "
-        "listing office.",
-        "pt": "A fonte não publica comodidades nem regras sobre animais, então confirme isso com a "
-        "imobiliária.",
-        "es": "La fuente no publica comodidades ni reglas sobre mascotas, así que confírmalo con "
-        "la inmobiliaria.",
+        "en": "The source says nothing about {items}, so check that with the listing office.",
+        "pt": "A fonte não informa nada sobre {items}, então confirme isso com a imobiliária.",
+        "es": "La fuente no dice nada sobre {items}, así que confírmalo con la inmobiliaria.",
     },
-    "failed": {
-        "en": "I could not search now. {reason}",
-        "pt": "Não consegui buscar agora. Motivo informado pela fonte: {reason}",
-        "es": "No pude buscar ahora. Motivo informado por la fuente: {reason}",
+    "unavailable": {
+        "en": "Live listings are not available right now. Please try again later.",
+        "pt": "Os anúncios reais não estão disponíveis agora. Tente de novo mais tarde.",
+        "es": "Los anuncios reales no están disponibles ahora. Inténtalo más tarde.",
+    },
+    "unsupported": {
+        "en": "I search live listings in one city at a time, with its state, as in Austin, TX. Lofts "
+        "and penthouses do not exist there as a type.",
+        "pt": "Em anúncios reais eu busco uma cidade por vez, com o estado, como em Austin, TX. "
+        "Loft e cobertura não existem lá como tipo.",
+        "es": "En anuncios reales busco una ciudad a la vez, con su estado, como en Austin, TX. Loft "
+        "y ático no existen allí como tipo.",
+    },
+    "contradiction": {
+        "en": "The minimum is higher than the maximum. What are the two values?",
+        "pt": "O mínimo ficou maior que o máximo. Quais são os dois valores?",
+        "es": "El mínimo quedó mayor que el máximo. ¿Cuáles son los dos valores?",
     },
 }
 
 
+_PETS: dict[str, Text] = {
+    "dog": {"en": "dogs", "pt": "cachorro", "es": "perros"},
+    "cat": {"en": "cats", "pt": "gato", "es": "gatos"},
+}
 _ROOMS: dict[Language, tuple[str, str, str]] = {  # both limits, only the lower, only the upper
     "en": ("{low:g} to {high:g} {rooms}", "{low:g} or more {rooms}", "up to {high:g} {rooms}"),
     "pt": ("{low:g} a {high:g} {rooms}", "{low:g} ou mais {rooms}", "até {high:g} {rooms}"),
@@ -211,14 +225,14 @@ def describe_filters(criteria: SearchCriteria, language: Language) -> str:
         items = [name(AMENITIES, item, language) for item in criteria.amenities]
         found.append(f"{having} {join(items, language)}")
     if criteria.pets:
-        pet = {"dog": ("dogs", "cachorro", "perros"), "cat": ("cats", "gato", "gatos")}
         accepting = {"en": "accepting", "pt": "que aceita", "es": "que acepta"}[language]
-        found.append(f"{accepting} {pet[criteria.pets][('en', 'pt', 'es').index(language)]}")
+        found.append(f"{accepting} {_PETS[criteria.pets][language]}")
     return f" {', '.join(found)}" if found else ""
 
 
 def _describe(report: SearchReport, language: Language) -> str:
-    filters = describe_filters(report.criteria, language)
+    applied, unchecked = report.by_evidence()
+    filters = describe_filters(applied, language)
     if report.total == 0:
         sentences = [_TEXTS["none"][language].format(filters=filters)]
         if report.known_areas:
@@ -246,7 +260,11 @@ def _describe(report: SearchReport, language: Language) -> str:
         first=report.first_number,
         last=report.last_number,
     )
-    return f"{text} {_TEXTS['not_checked'][language]}" if report.not_checked else text
+    if not report.not_checked:
+        return text
+    items = [name(AMENITIES, item, language) for item in unchecked.amenities]
+    items += [_PETS[unchecked.pets][language]] if unchecked.pets else []
+    return f"{text} {_TEXTS['not_checked'][language].format(items=join(items, language))}"
 
 
 def _read(deps: AgentDeps) -> SearchRequest | None:
@@ -301,8 +319,12 @@ async def answer_search(deps: AgentDeps) -> Outcome:
     with deps.trace.tool(deps.agent, "search_properties", arguments) as call:
         try:
             report = await run_search(deps, request)
-        except (DataSourceError, ValueError) as error:
+        except (DataSourceUnavailable, UnsupportedSearch) as error:
             call.result = str(error)
-            return _TEXTS["failed"][language].format(reason=error)
+            unavailable = isinstance(error, DataSourceUnavailable)
+            return _TEXTS["unavailable" if unavailable else "unsupported"][language]
+        except ValueError:
+            call.result = "invalid filters"
+            return _TEXTS["contradiction"][language]
         call.result = f"{report.total} found, {len(report.listings)} shown"
     return _describe(report, language)

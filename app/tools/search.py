@@ -81,6 +81,14 @@ class SearchReport:
         """Return the number of the last listing shown."""
         return self.first_number + len(self.listings) - 1
 
+    def by_evidence(self) -> tuple[SearchCriteria, SearchCriteria]:
+        """Separate the filters that were applied from those the source has no data for."""
+        missing = set(self.not_checked)
+        applied = self.criteria.model_dump(exclude=missing)
+        return SearchCriteria(**applied), SearchCriteria(
+            **self.criteria.model_dump(include=missing)
+        )
+
 
 def merge(current: SearchCriteria, request: SearchRequest) -> SearchCriteria:
     """Apply a request on top of the current filters, or raise ``ValueError``."""

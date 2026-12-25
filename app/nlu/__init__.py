@@ -7,7 +7,7 @@ model uses it to keep the chat useful when no provider is available.
 from .dates import parse_date, parse_period, parse_time
 from .intents import Intent, read_intent, result_reference
 from .language import LANGUAGES, Language, detect_language, follow_language, plain
-from .search_terms import parse_search
+from .search_terms import only_filters, parse_search
 
 __all__ = [
     "LANGUAGES",
@@ -15,6 +15,7 @@ __all__ = [
     "Language",
     "detect_language",
     "follow_language",
+    "only_filters",
     "parse_date",
     "parse_period",
     "parse_search",

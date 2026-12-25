@@ -99,3 +99,87 @@ def test_reads_periods() -> None:
     assert parse_period("amanhã de manhã") == (time(0), time(12))
     assert parse_period("in the afternoon") == (time(12), time(23, 59))
     assert parse_period("qualquer hora") is None
+
+
+TUESDAY, WEDNESDAY = date(2026, 12, 29), date(2026, 12, 30)
+
+
+@pytest.mark.parametrize(
+    ("message", "language", "day", "at"),
+    [
+        ("não posso na terça às 10h", "pt", None, None),
+        ("terça às 10h não consigo", "pt", None, None),
+        ("não pode ser terça às 10h", "pt", None, None),
+        ("qualquer dia menos terça", "pt", None, None),
+        ("el martes a las 10 no puedo", "es", None, None),
+        ("Tuesday at 10am doesn\u2019t work", "en", None, None),
+        ("terça não dá, pode ser quarta às 14h?", "pt", WEDNESDAY, time(14)),
+        ("terça não dá pode ser quarta às 14h", "pt", WEDNESDAY, time(14)),
+        ("na terça não, quarta às 14h", "pt", WEDNESDAY, time(14)),
+        ("não posso de manhã, só quarta às 14h", "pt", WEDNESDAY, time(14)),
+        ("I can't do Tuesday at 10am, how about Wednesday at 2 p.m.?", "en", WEDNESDAY, time(14)),
+        ("not Tuesday but Wednesday at 2pm", "en", WEDNESDAY, time(14)),
+        ("el martes no, el miércoles a las 14h", "es", WEDNESDAY, time(14)),
+        # From one day to another
+        ("queria mudar de terça às 10h para quarta às 14h", "pt", WEDNESDAY, time(14)),
+        ("can we change it from Tuesday to Wednesday at 2pm?", "en", WEDNESDAY, time(14)),
+        ("quiero cambiar la visita del martes al miércoles a las 14h", "es", WEDNESDAY, time(14)),
+        ("mudar das 10h para as 14h", "pt", None, time(14)),
+        # Words that refuse nothing
+        ("no sábado às 10h", "pt", date(2026, 12, 26), time(10)),
+        ("terça às 10h, não é?", "pt", TUESDAY, time(10)),
+        ("mais ou menos às 10h na terça", "pt", TUESDAY, time(10)),
+        ("por que não terça às 10h?", "pt", TUESDAY, time(10)),
+        ("posso passar aí terça às 10h para ver o apartamento?", "pt", TUESDAY, time(10)),
+        ("no, Tuesday at 10am", "en", TUESDAY, time(10)),
+        ("why not Tuesday at 10am?", "en", TUESDAY, time(10)),
+        ("I want Tuesday at 10am", "en", TUESDAY, time(10)),
+        ("posso passar no apartamento terça às 10h?", "pt", TUESDAY, time(10)),
+        ("visita no prédio na quarta às 14h", "pt", WEDNESDAY, time(14)),
+        ("terça às 10h ou, se não der, quarta às 14h", "pt", TUESDAY, time(10)),
+        # A negative question is a polite proposal
+        ("não pode ser terça às 10h?", "pt", TUESDAY, time(10)),
+        ("can't we do Tuesday at 10am?", "en", TUESDAY, time(10)),
+        ("¿no puede ser el martes a las 10?", "es", TUESDAY, time(10)),
+    ],
+)
+def test_a_refused_day_is_not_the_day_of_the_visit(message, language, day, at) -> None:
+    assert (parse_date(message, TODAY, language), parse_time(message)) == (day, at)
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("terça a partir das 14h", (time(14), time(23, 59))),
+        ("depois das 3", (time(15), time(23, 59))),
+        ("after 2pm on Tuesday", (time(14), time(23, 59))),
+        ("a partir de las 3 de la tarde", (time(15), time(23, 59))),
+        ("antes do meio-dia", (time(0), time(12))),
+        ("posso até as 11h", (time(0), time(11))),
+        ("before 11am", (time(0), time(11))),
+        ("entre 14h e 16h", (time(14), time(16))),
+        ("das 9h às 11h30", (time(9), time(11, 30))),
+        ("between 2 and 4 pm", (time(14), time(16))),
+        ("terça das 10h em diante", (time(10), time(23, 59))),
+        ("entre las 10 y las 12", (time(10), time(12))),
+    ],
+)
+def test_a_limit_is_not_the_hour_of_the_visit(message: str, expected) -> None:
+    assert parse_period(message) == expected
+    assert parse_time(message) is None
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "uma das 3",
+        "depois de 3 dias",
+        "até 5 de janeiro",
+        "de 2 a 4 pessoas",
+        "até 3 mil",
+        "das 2 casas",
+    ],
+)
+def test_other_numbers_are_not_limits(message: str) -> None:
+    assert parse_period(message) is None
+    assert parse_time(message) is None

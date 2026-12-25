@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import cached_property
 from typing import Any
 
 from pydantic_ai.messages import (
@@ -18,6 +19,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from app.data import Database, LocalCatalogue, PropertySource, VisitBook
 from app.llm import HealthBoard, ModelChain
+from app.models import Property
 from app.orchestration.service import ChatService
 from config import Settings
 
@@ -72,6 +74,16 @@ class Script:
             if isinstance(part, UserPromptPart)
         ]
         return prompts[-1]
+
+
+class QuietCatalogue(LocalCatalogue):
+    """The catalogue as RentCast would publish it: no amenities and no pet rules."""
+
+    @cached_property
+    def _listings(self) -> dict[str, Property]:
+        unknown = {"amenities": None, "pet_policy": None}
+        listings = super()._listings.items()
+        return {key: listing.model_copy(update=unknown) for key, listing in listings}
 
 
 def settings(**values: Any) -> Settings:

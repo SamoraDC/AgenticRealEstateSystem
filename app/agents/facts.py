@@ -38,6 +38,10 @@ def pets(listing: Property) -> str:
     return name(PETS, listing.pet_policy, "en")
 
 
+def _amenities(listing: Property) -> str:
+    return UNKNOWN if listing.amenities is None else _words(listing.amenities) or "none"
+
+
 def short(listing: Property) -> str:
     """Return the facts that let someone choose between listings, in one line."""
     parts = [
@@ -48,9 +52,8 @@ def short(listing: Property) -> str:
         f"{listing.square_footage:,.0f} sq ft" if listing.square_footage else f"size {UNKNOWN}",
         listing.property_type or f"type {UNKNOWN}",
         f"pets: {pets(listing)}",
+        f"amenities: {_amenities(listing)}",
     ]
-    if listing.amenities:
-        parts.append(_words(listing.amenities))
     return " | ".join(parts)
 
 
@@ -92,7 +95,7 @@ def full(listing: Property, today: date) -> str:
         f"Rooms: {_rooms(listing.bedrooms, 'bedroom')}, {_rooms(listing.bathrooms, 'bathroom')}",
         f"Size: {size}",
         f"Built in: {listing.year_built or UNKNOWN}",
-        f"Amenities: {UNKNOWN if listing.amenities is None else _words(listing.amenities)}",
+        f"Amenities: {_amenities(listing)}",
         f"Pets: {pets(listing)}",
         f"Utilities included in the rent: {utilities}",
         f"Lease: {f'{listing.lease_months} months' if listing.lease_months else UNKNOWN}",

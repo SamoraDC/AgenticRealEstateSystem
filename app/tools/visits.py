@@ -4,7 +4,14 @@ from datetime import date, time
 
 from app.agents.deps import AgentDeps
 from app.data import VisitProblem
+from app.nlu import parse_date, parse_time
 from app.orchestration.state import VisitDraft
+
+
+def read_when(deps: AgentDeps) -> tuple[date | None, time | None]:
+    """Read the day and the hour in the message. Models miscount weekdays, the rules do not."""
+    today = deps.visits.now(deps.listing).date() if deps.listing else deps.visits.local_now().date()
+    return parse_date(deps.message, today, deps.state.language), parse_time(deps.message)
 
 
 def free_hours(deps: AgentDeps, day: date) -> list[time]:

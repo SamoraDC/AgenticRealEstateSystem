@@ -6,9 +6,9 @@ from pydantic_ai import ModelRetry, ToolOutput
 
 from app.data import VisitProblem
 from app.orchestration.state import VisitDraft
-from app.tools import free_hours, propose_visit
+from app.tools import free_hours, propose_visit, read_when
 
-from .base import Context, make_agent
+from .base import Context, Outcome, make_agent
 
 
 async def check_day(ctx: Context, day: date) -> str:
@@ -56,3 +56,26 @@ def prepare_visit(ctx: Context, day: date, hour: str) -> VisitDraft:
 scheduling_agent = make_agent(
     "scheduling_agent", tools=[check_day], outputs=[ToolOutput(prepare_visit, name="prepare_visit")]
 )
+
+
+@scheduling_agent.output_validator
+def use_the_hour(ctx: Context, output: Outcome) -> Outcome:
+    """Refuse a text when the customer has just given a day and an hour that are free.
+
+    The weaker free models tend to ask again. If this one insists, the rules open the form.
+    """
+    deps = ctx.deps
+    day, at = read_when(deps)
+    if not isinstance(output, str) or deps.listing is None or day is None or at is None:
+        return output
+    try:
+        deps.visits.check(deps.listing, day, at)
+    except VisitProblem:
+        return output  # the text explains why not
+    draft = deps.state.visit_draft
+    if draft and (draft.day, draft.at) == (day, at):
+        return output
+    deps.trace.guardrails.append("visit")
+    raise ModelRetry(
+        f"The customer asked for {day} at {at:%H:%M}, which is free. Call prepare_visit."
+    )

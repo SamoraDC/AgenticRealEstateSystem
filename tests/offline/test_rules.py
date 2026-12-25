@@ -2,10 +2,11 @@
 
 import pytest
 
+from app.data import DataSourceUnavailable, LocalCatalogue, UnsupportedSearch
 from app.models import SearchCriteria
 from app.nlu import plain
 from app.offline.search import describe_filters
-from tests.support import service
+from tests.support import QuietCatalogue, service
 
 
 async def ask(
@@ -43,6 +44,9 @@ async def ask(
         ("tem ar-condicionado?", "pt", "sim, tem ar-condicionado", "nao"),
         ("does it have air conditioning?", "en", "mentions air conditioning", "not"),
         ("quanto custa?", "pt", "o aluguel e de us$ 8.150 por mes", "nao informa"),
+        ("quem anuncia?", "pt", "nao traz contato", "nao entendi"),
+        ("who is the landlord?", "en", "has no contact", "did not understand"),
+        ("¿quién lo alquila?", "es", "no trae contacto", "us$"),
         # When nothing was understood, it says so
         ("xyz?", "pt", "nao entendi", "us$"),
         ("does it come with a robot?", "en", "did not understand", "$"),
@@ -99,6 +103,25 @@ async def test_a_list_of_days_is_easy_to_read(language, expected) -> None:
     assert expected in (await chat.chat(start.session_id, "?")).message.content
 
 
+@pytest.mark.parametrize(
+    ("message", "expected", "unexpected"),
+    [
+        ("não posso na terça às 10h", "Qual dia e hora", "formulário"),
+        (
+            "terça não dá, pode ser quarta às 14h?",
+            "quarta-feira, 30 de dezembro, às 14:00",
+            "terça",
+        ),
+        ("terça a partir das 15h", "15:00, 16:00 e 17:00", "14:00"),
+        ("terça entre 10h e 12h", "10:00 e 11:00", "12:00"),
+    ],
+)
+async def test_mike_offers_only_what_suits(message, expected, unexpected) -> None:
+    content = (await ask(message, agent="scheduling_agent")).message.content
+    assert expected in content
+    assert unexpected not in content
+
+
 @pytest.mark.parametrize("greeting", ["Oi!", "Hello", "Buenos días"])
 async def test_a_greeting_is_answered_with_a_greeting(greeting) -> None:
     language = {"Oi!": "pt", "Hello": "en", "Buenos días": "es"}[greeting]
@@ -130,6 +153,47 @@ async def talk(*messages: str, language: str = "pt"):
     for message in messages:
         reply = await chat.chat(session, message)
     return reply
+
+
+@pytest.mark.parametrize(
+    ("message", "language", "unchecked"),
+    [
+        ("2 quartos em Brickell com piscina, que aceite cachorro", "pt", "piscina e cachorro"),
+        ("2 bedrooms in Brickell with a pool and a gym", "en", "pool and gym"),
+        ("2 habitaciones en Brickell que acepten gatos", "es", "gatos"),
+    ],
+)
+async def test_a_filter_nobody_could_check_is_never_claimed(message, language, unchecked) -> None:
+    chat = service(source=QuietCatalogue())
+    session = (await chat.start(mode="mock", language=language)).session_id
+    found, caveat = (await chat.chat(session, message)).message.content.rsplit("? ", 1)
+    assert "Brickell" in found
+    assert not any(word in found for word in unchecked.split() if len(word) > 2)
+    assert unchecked in caveat
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [
+        (DataSourceUnavailable("RentCast refused the API key."), "não estão disponíveis agora"),
+        (UnsupportedSearch("Which state is Austin in?"), "uma cidade por vez, com o estado"),
+    ],
+)
+async def test_a_failure_is_explained_in_the_language_of_the_customer(failure, expected) -> None:
+    class Broken(LocalCatalogue):
+        async def search(self, criteria):
+            raise failure
+
+    chat = service(source=Broken())
+    session = (await chat.start(mode="mock", language="pt")).session_id
+    content = (await chat.chat(session, "2 quartos em Brickell")).message.content
+    assert expected in content
+    assert str(failure) not in content
+
+
+async def test_limits_that_exclude_each_other_are_asked_again() -> None:
+    content = (await talk("2 quartos em Brickell, mínimo 3000 e máximo 2000")).message.content
+    assert content == "O mínimo ficou maior que o máximo. Quais são os dois valores?"
 
 
 async def test_yes_after_one_result_opens_it() -> None:

@@ -277,8 +277,12 @@ def _address(q: Question) -> str:
 def _contact(q: Question) -> str:
     office = q.listing.listing_office or q.listing.listing_agent
     details = [d for d in (office.name, office.phone, office.email) if d] if office else []
-    if not details:
-        return q.missing("a contact", "um contato", "un contacto")
+    if not details:  # there is no office to confirm anything with
+        return q.say(
+            "The listing has no contact. You can request a visit here.",
+            "O anúncio não traz contato. Dá para pedir uma visita por aqui.",
+            "El anuncio no trae contacto. Puedes pedir una visita por aquí.",
+        )
     return q.say(
         "The contact in the listing is {who}.",
         "O contato do anúncio é {who}.",
@@ -394,8 +398,9 @@ _SUBJECTS: list[tuple[str, Callable[[Question], str]]] = [
         _distance,
     ),
     (
-        r"contato|telefone|email|corretor\w*|imobiliaria|contact|phone|agent|contacto|"
-        r"inmobiliaria",
+        r"contat?[ct]o|telefone|email|corretor\w*|imobiliaria|contact|phone|agent|landlord|"
+        r"owner|inmobiliaria|dono|dueno|propriet\w+|propietari\w+|who listed|who(?: is|'s) renting|"
+        r"quem (?:esta )?(?:anunci|public|alug)\w+|quien (?:lo |la )?(?:anunci|public|alquil)\w+",
         _contact,
     ),
     (

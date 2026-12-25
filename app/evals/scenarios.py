@@ -147,7 +147,7 @@ SCENARIOS = (
         "pt",
         (
             Step("domingo às 10h", MIKE, draft="", says=r"segunda|28"),
-            Step("então segunda às 10h", MIKE, draft="2026-12-28 10:00"),
+            Step("segunda não posso, pode ser terça às 10h?", MIKE, draft="2026-12-29 10:00"),
         ),
         property_id="prop_010",
         agent=MIKE,

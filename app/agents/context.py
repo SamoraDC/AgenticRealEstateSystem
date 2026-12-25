@@ -16,8 +16,8 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
-from app.nlu import parse_date, parse_time
 from app.orchestration.state import DISPLAY_NAMES, Message
+from app.tools import read_when
 
 from . import facts
 from .deps import AgentDeps
@@ -127,12 +127,10 @@ def _calendar(deps: AgentDeps) -> list[str]:
         else:
             free = ", ".join(hours)
         lines.append(f"- {day} {day:%A}: {free}")
-    today = visits.now(listing).date()
-    wanted, at = parse_date(deps.message, today, deps.state.language), parse_time(deps.message)
+    wanted, at = read_when(deps)
     read = [f"{wanted} ({wanted:%A})"] if wanted else []
     read += [f"{at:%H:%M}"] if at else []
     if read:
-        # Models are unreliable with "next Tuesday". The rules are not.
         lines.append(f"Date or time read from the message: {' '.join(read)}")
     return lines
 

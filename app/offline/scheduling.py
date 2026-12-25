@@ -6,9 +6,9 @@ from app.agents.base import Outcome
 from app.agents.deps import AgentDeps
 from app.data import VisitProblem
 from app.models import Appointment
-from app.nlu import Language, parse_date, parse_period, parse_time
+from app.nlu import Language, parse_period
 from app.texts.formats import Text, clock, join, long_date, short_date
-from app.tools import CannotHandOver, free_hours, hand_over, propose_visit
+from app.tools import CannotHandOver, free_hours, hand_over, propose_visit, read_when
 
 from .property import about_listing
 
@@ -124,8 +124,7 @@ async def answer_scheduling(deps: AgentDeps) -> Outcome:
         return _FIND[language]
 
     draft = state.visit_draft
-    day = parse_date(deps.message, deps.visits.now(listing).date(), language)
-    at, period = parse_time(deps.message), parse_period(deps.message)
+    (day, at), period = read_when(deps), parse_period(deps.message)
     if day is None and at is None and period is None and about_listing(deps.message):
         try:
             return hand_over(deps, "property_agent", "question about the listing")

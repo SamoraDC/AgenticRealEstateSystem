@@ -50,6 +50,18 @@ def test_a_new_search_leaves_the_listing() -> None:
     assert choose_route(state, "tem algo mais barato?").agent == "search_agent"
 
 
+def test_filters_alone_are_a_search_even_while_a_visit_is_arranged() -> None:
+    state = conversation(active_agent="scheduling_agent", selected_id="a")
+    route = choose_route(state, "studios em New York, NY")
+    assert (route.agent, route.source) == ("search_agent", "rule")
+
+
+def test_filters_may_answer_which_home_to_visit() -> None:
+    state = conversation(active_agent="scheduling_agent")
+    assert choose_route(state, "casa em Doral").agent == "scheduling_agent"
+    assert choose_route(state, "procuro uma casa em Doral").agent == "search_agent"
+
+
 @pytest.mark.parametrize(
     "message",
     ["quanto é o aluguel?", "não gostei da opção 2", "opção 9", "sim", "segunda às 10h"],

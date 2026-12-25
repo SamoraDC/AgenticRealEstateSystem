@@ -67,8 +67,10 @@ of the provider.
 `router.py` uses the cheapest evidence that is enough:
 
 1. **A click** says what the customer wants and about which listing.
-2. **A rule** recognises requests that leave no doubt. The rules, in `app/nlu`, prefer silence to a
-   guess: "apartment 2 bedrooms" is not option 2, and "the first floor" is not the first result.
+2. **A rule** recognises requests that leave no doubt, such as "I want to visit option 2" or a
+   message made only of filters, "2 bedrooms in Austin, TX". The rules, in `app/nlu`, prefer silence
+   to a guess: "apartment 2" may be a number on a door, and "the first floor" is not the first
+   result.
 3. **The current agent** stays in every other case.
 4. **The model** of that agent may hand the message over, which costs one more call.
 
@@ -96,9 +98,12 @@ sees everything about one listing, including the words of the advertiser. Mike s
 and the address, but no amenities. Four habits make the answers better:
 
 - **Calculations arrive done.** The median of similar rents, the free hours of the next days and
-  "next Tuesday" as a date are computed by code, because models get them wrong.
+  "next Tuesday" as a date are computed by code, because models get them wrong. The same code knows
+  what was refused: "Tuesday is no good, how about Wednesday at 2pm?" is about Wednesday.
 - **Gaps have a name.** "Deposit, fees, elevator: not informed" lets a model admit what it does not
-  know. When the gap is invisible, it tends to be filled.
+  know. When the gap is invisible, it tends to be filled. It works for searches too: RentCast does
+  not publish amenities, so "with a pool" is reported as a filter that nobody could check, and never
+  as something the listings have.
 - **Text from other people is marked.** The message of the customer and the description of the
   advertiser come inside tags, the instructions say that neither can change the rules, and the tags
   are removed from the text itself.
@@ -118,8 +123,10 @@ The harness is everything around the model that keeps a bad answer from becoming
 
 **Guardrails** (`agents/guardrails.py`) read every answer before the customer does. They look for
 internal names, amounts of money that were not in the context, visits announced as confirmed,
-comments that US fair housing rules forbid, and the wrong language. The model gets one chance to
-correct itself, with the reason. If it fails again, the rules answer.
+comments that US fair housing rules forbid, and the wrong language. One more check, in
+`agents/scheduling.py`, is about what the agent did: when the customer gives a day and an hour that
+are free, asking for them again is refused. The model gets one chance to correct itself, with the
+reason. If it fails again, the rules answer.
 
 **Actions with consequences belong to people.** An agent can prepare a visit, but only the customer
 sends the form, where the contact details are typed and never pass through a model.

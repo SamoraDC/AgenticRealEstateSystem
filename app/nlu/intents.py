@@ -7,6 +7,7 @@ import re
 from typing import Literal
 
 from .language import COUNTED, plain
+from .search_terms import only_filters
 
 Intent = Literal["search", "listing", "visit"]
 
@@ -96,7 +97,7 @@ def read_intent(message: str) -> Intent | None:
         return None
     if any(re.search(pattern, text) for pattern in _VISIT):
         return "visit"
-    looking = any(re.search(pattern, text) for pattern in _LOOKING_FOR_HOMES)
+    looking = any(re.search(p, text) for p in _LOOKING_FOR_HOMES) or only_filters(message)
     if (looking and not _ONE_HOME.search(text)) or any(re.search(p, text) for p in _NEW_SEARCH):
         return "search"
     if result_reference(message) is not None:

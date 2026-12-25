@@ -15,7 +15,9 @@ _NUMBERS = {
     "cinco": 5, "five": 5,
 }  # fmt: skip
 
-_MONEY = r"(?P<cur>(?:us|r)?\$|usd)?\s*(?P<num>\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(?P<mult>k\b|mil\b|thousand\b)?"
+# "2,500" or "2500.50". The size is limited, because a wall of digits is not an amount.
+_DIGITS = r"\d{1,3}(?:[.,]\d{3}){1,2}(?!\d|[.,]\d{3})|\d{1,7}(?:[.,]\d{1,2})?(?!\d)"
+_MONEY = rf"(?P<cur>(?:us|r)?\$|usd)?\s*(?P<num>{_DIGITS})\s*(?P<mult>k\b|mil\b|thousand\b)?"
 _NOT_MONEY = r"(?!\s*(?:\+|quarto|dormi|suite|bed|bath|banheiro|bano|habitaci|recamara|cuarto|br\b|bd\b|ba\b|sq|pes\b|pies\b|m2|metro|\d|h\b|:|/))"
 
 _AT_MOST = r"(?:ate|no maximo|maximo(?: de)?|menos (?:de|que)|abaixo de|under|below|up to|at most|max(?:imum)?(?: of)?|less than|no more than|hasta|como maximo|por debajo de|teto de|(?:budget|orcamento|presupuesto)(?: (?:is|of|e|es|de))*)"
@@ -63,7 +65,7 @@ AMENITY_WORDS = [
 ]  # fmt: skip
 
 _SIZE = (
-    r"(?P<size>\d{1,3}(?:[.,]\d{3})+|\d+)\s*"
+    rf"(?P<size>{_DIGITS})\s*"
     r"(?:(?P<metres>m2|mts2|metros (?:quadrados|cuadrados))|sq|pes quadrados|pies cuadrados)"
 )
 _FEET_IN_A_METRE = 10.7639
@@ -75,6 +77,13 @@ _DENIED = re.compile(
     r"(?:(?!\b(?:mas|but|pero|com|with|con|quero|want|quiero)\b)[^,.;])*|\bno )$"
 )
 
+_DOGS = r"cachorros?|cao|caes|dogs?|perros?|pets?|mascotas?|animais"
+_CATS = r"gatos?|cats?"
+
+_AREAS = {plain(area): area for area in CATALOGUE_AREAS}
+_AREAS |= {plain(city): city for city, _ in CATALOGUE_AREAS.values()}
+_AREAS["downtown"] = "Downtown Miami"
+_AREA_NAMES = sorted(_AREAS, key=len, reverse=True)
 _WIDE = r"greater miami|miami area|south florida|sul da florida|regiao de miami|grande miami|sur de florida|gran miami|area de miami"
 
 
@@ -171,13 +180,10 @@ def _size(text: str) -> dict[str, int]:
 def _places(text: str) -> str | None:
     if wide := re.search(rf"\b(?:{_WIDE})\b", text):
         return wide[0]
-    names = {plain(area): area for area in CATALOGUE_AREAS}
-    names |= {plain(city): city for city, _ in CATALOGUE_AREAS.values()}
-    names["downtown"] = "Downtown Miami"
     found = []
-    for name in sorted(names, key=len, reverse=True):
+    for name in _AREA_NAMES:
         if _asked(text, name):
-            found.append(names[name])
+            found.append(_AREAS[name])
         text = re.sub(rf"\b{name}\b", " ", text)
     return ", ".join(found) or None
 
@@ -206,8 +212,50 @@ def parse_search(message: str) -> dict[str, Any]:
             break
     if amenities := [name for pattern, name in AMENITY_WORDS if _asked(text, pattern)]:
         found["amenities"] = amenities
-    if _asked(text, "cachorros?|cao|caes|dogs?|perros?|pets?|mascotas?|animais"):
+    if _asked(text, _DOGS):
         found["pets"] = "dog"
-    elif _asked(text, "gatos?|cats?"):
+    elif _asked(text, _CATS):
         found["pets"] = "cat"
     return found
+
+
+_LIMIT = rf"(?P<limit>\b(?:{_AT_MOST}|{_AT_LEAST})\s*)?"
+_FILTERS = [
+    rf"\b(?:{_WIDE}|{'|'.join(_AREA_NAMES)})\b",
+    rf"{_LIMIT}{_SIZE}\w*(?:\s+(?:ft|feet)\b)?",
+    rf"{_RANGE}(?:{_ROOM}|{_BATH})",
+    rf"{_LIMIT}\b{_COUNT}\s*(?:{_ROOM}|{_BATH})",
+    rf"\b(?:{'|'.join(words for words, _ in (*_TYPES, *AMENITY_WORDS))}|{_DOGS}|{_CATS})\b",
+]
+# Words that only join filters. "O studio em Brickell" and "a de Brickell" are one home, and
+# "aceita cachorro?" is a question, so definite articles and bare verbs are out.
+_GLUE = re.compile(
+    r"(?:\W|\b(?:a(?!\s+(?:d[aeo]|em|que|com)\b)|al|alquil\w+|alug\w+|and?|ao|com|con|de|dol\w+|e|em|"
+    r"en|fl|florida|for|friendly|in|mensa\w+|mes|month|na|near|no|of|or|ou|para|per|please|"
+    r"por(?: favor)?|rent|uma?|una?|with|y|aceite[mn]?|aceitando|acepten?|(?:accept|allow)ing|"
+    r"(?:que|that|which) (?:aceit|acc?ept|allow|te[mn]|ha)\w*)\b)*"
+)
+
+
+def _joined(money: re.Match[str]) -> str:
+    """Remove a rent, but keep a bare number: "apartamento 1203" may be an address."""
+    stated = money["limit"] or money["cur"] or money["mult"]
+    return " " if stated and _amount(money) is not None else money[0]
+
+
+def only_filters(message: str) -> bool:
+    """Tell whether a message says which homes to look for, and nothing else.
+
+    "2 quartos em Austin, TX" does. "Studio em Brickell fica perto do metrô?" asks something.
+    """
+    found = parse_search(message)
+    kinds = {field.rsplit("_", 1)[-1] for field in found}  # both limits of the rent are one filter
+    homes = "city" in kinds or ("price" in kinds and kinds & {"type", "bedrooms"})
+    if len(kinds) < 2 or not homes:
+        return False
+    text = plain(message)
+    if place := _elsewhere(message):
+        text = text.replace(plain(place), " ")
+    for pattern in _FILTERS:
+        text = re.sub(pattern, " ", text)
+    return bool(_GLUE.fullmatch(re.sub(_LIMIT + _MONEY, _joined, text)))
