@@ -19,6 +19,7 @@ async def test_health_says_what_can_be_used(client) -> None:
     assert "Brickell" in health["modes"]["mock"]["areas"]
     assert health["modes"]["real"] == {"available": False, "areas": [], "usage": None}
     assert health["nextModel"] == "offline"
+    assert health["dashboard"] is True  # the interface shows the link only when it works
 
 
 async def test_dashboard_shows_the_turns_without_the_words(client) -> None:

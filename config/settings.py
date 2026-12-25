@@ -10,7 +10,14 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import AliasChoices, BeforeValidator, Field, SecretStr, model_validator
+from pydantic import (
+    AfterValidator,
+    AliasChoices,
+    BeforeValidator,
+    Field,
+    SecretStr,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -38,6 +45,8 @@ def _split_commas(value: Any) -> Any:
 Secret = Annotated[SecretStr | None, BeforeValidator(_drop_placeholder)]
 OptionalText = Annotated[str | None, BeforeValidator(_drop_placeholder)]
 CommaSeparated = Annotated[list[str], NoDecode, BeforeValidator(_split_commas)]
+# A relative path starts at the project, whatever folder the command runs in
+ProjectPath = Annotated[Path, AfterValidator(lambda path: PROJECT_ROOT / path)]
 
 
 class Settings(BaseSettings):
@@ -65,7 +74,7 @@ class Settings(BaseSettings):
         "http://localhost:8000",
     ]
     dashboard_enabled: bool = True
-    database_path: Path = PROJECT_ROOT / "data" / "app.db"
+    database_path: ProjectPath = PROJECT_ROOT / "data" / "app.db"
     session_ttl_hours: int = Field(72, ge=1)
     chat_messages_per_minute: int = Field(20, ge=1)
 
