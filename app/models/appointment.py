@@ -55,6 +55,9 @@ class AppointmentRequest(ApiModel):
     preferred_time: time
     message: str | None = Field(None, max_length=1000)
     appointment_type: AppointmentType = "viewing"
+    session_id: str | None = Field(
+        None, max_length=64, description="Conversation where the visit was prepared"
+    )
 
 
 class Appointment(ApiModel):

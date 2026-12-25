@@ -1,7 +1,9 @@
 """Money, dates and names of things in Portuguese, English and Spanish."""
 
+import json
 from collections.abc import Sequence
 from datetime import date, time
+from pathlib import Path
 
 from app.nlu import Language
 
@@ -18,56 +20,11 @@ _MONTHS: dict[Language, str] = {
     "es": "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre",
 }
 
-TYPES: dict[str, Text] = {
-    "Apartment": {"en": "apartment", "pt": "apartamento", "es": "apartamento"},
-    "Condo": {"en": "condo", "pt": "condo", "es": "condominio"},
-    "House": {"en": "house", "pt": "casa", "es": "casa"},
-    "Townhouse": {"en": "townhouse", "pt": "sobrado", "es": "casa adosada"},
-    "Studio": {"en": "studio", "pt": "studio", "es": "estudio"},
-    "Loft": {"en": "loft", "pt": "loft", "es": "loft"},
-    "Penthouse": {"en": "penthouse", "pt": "cobertura", "es": "ático"},
-}
-
-AMENITIES: dict[str, Text] = {
-    "a/c": {"en": "air conditioning", "pt": "ar-condicionado", "es": "aire acondicionado"},
-    "bbq_area": {"en": "barbecue area", "pt": "churrasqueira", "es": "zona de barbacoa"},
-    "beach_access": {"en": "beach access", "pt": "acesso à praia", "es": "acceso a la playa"},
-    "business_center": {
-        "en": "business center",
-        "pt": "espaço de trabalho",
-        "es": "centro de negocios",
-    },
-    "children_playground": {"en": "playground", "pt": "parquinho", "es": "parque infantil"},
-    "concierge": {"en": "concierge", "pt": "concierge", "es": "conserjería"},
-    "doorman": {"en": "doorman", "pt": "portaria", "es": "portero"},
-    "ev_charging": {
-        "en": "electric car charging",
-        "pt": "carregador para carro elétrico",
-        "es": "cargador para coche eléctrico",
-    },
-    "gym": {"en": "gym", "pt": "academia", "es": "gimnasio"},
-    "laundry": {"en": "laundry", "pt": "lavanderia", "es": "lavandería"},
-    "ocean_view": {"en": "ocean view", "pt": "vista para o mar", "es": "vista al mar"},
-    "parking": {"en": "parking", "pt": "vaga de garagem", "es": "estacionamiento"},
-    "pet_spa": {"en": "pet spa", "pt": "spa para pets", "es": "spa para mascotas"},
-    "pool": {"en": "pool", "pt": "piscina", "es": "piscina"},
-    "private_dock": {"en": "private dock", "pt": "píer privativo", "es": "muelle privado"},
-    "rooftop": {"en": "rooftop", "pt": "terraço no topo do prédio", "es": "azotea"},
-    "smart_home": {"en": "smart home system", "pt": "automação residencial", "es": "domótica"},
-    "spa": {"en": "spa", "pt": "spa", "es": "spa"},
-    "storage_unit": {"en": "storage unit", "pt": "depósito", "es": "trastero"},
-    "tennis_court": {"en": "tennis court", "pt": "quadra de tênis", "es": "cancha de tenis"},
-    "valet": {"en": "valet", "pt": "manobrista", "es": "servicio de valet"},
-    "wine_cellar": {"en": "wine cellar", "pt": "adega", "es": "bodega de vinos"},
-}
-
-UTILITIES: dict[str, Text] = {
-    "cable": {"en": "cable TV", "pt": "TV a cabo", "es": "TV por cable"},
-    "water": {"en": "water", "pt": "água", "es": "agua"},
-    "internet": {"en": "internet", "pt": "internet", "es": "internet"},
-    "gas": {"en": "gas", "pt": "gás", "es": "gas"},
-    "trash": {"en": "trash collection", "pt": "coleta de lixo", "es": "recogida de basura"},
-}
+# The interface reads the same file, so a card and an agent never use different words.
+_LABELS = json.loads((Path(__file__).parent / "labels.json").read_text(encoding="utf-8"))
+TYPES: dict[str, Text] = _LABELS["types"]
+AMENITIES: dict[str, Text] = _LABELS["amenities"]
+UTILITIES: dict[str, Text] = _LABELS["utilities"]
 
 _AND: Text = {"en": "and", "pt": "e", "es": "y"}
 

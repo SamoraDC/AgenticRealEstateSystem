@@ -72,3 +72,42 @@ async def test_one_client_cannot_spend_the_quota_of_everyone() -> None:
         assert refused.json()["code"] == "too_many_requests"
         assert 1 <= int(refused.headers["retry-after"]) <= 60
         assert (await client.get("/api/health")).status_code == 200
+
+
+async def test_the_agents_know_that_the_form_was_sent(client) -> None:
+    reply = await start(client, propertyId="prop_010", agentMode="schedule", language="pt")
+    session = {"sessionId": reply["sessionId"]}
+    body = session | {"message": "terça às 14h"}
+    assert (await client.post("/api/agent/chat", json=body)).json()["data"]["visitDraft"]
+
+    form = session | {
+        "propertyId": "prop_010",
+        "clientName": "Ana Souza",
+        "clientEmail": "ana@example.com",
+        "clientPhone": "+1 305 555 0100",
+        "preferredDate": "2026-12-29",
+        "preferredTime": "14:00",
+    }
+    assert (await client.post("/api/appointments", json=form)).status_code == 201
+    history = await client.get(f"/api/agent/session/{session['sessionId']}/history")
+    last = history.json()["data"]["messages"][-1]
+    assert "pedido foi enviado" in last["content"]
+    assert "ana@example.com" not in history.text
+
+    body = session | {"message": "quando é minha visita?"}
+    reply = (await client.post("/api/agent/chat", json=body)).json()["data"]
+    assert reply["visitDraft"] is None
+    assert "29 de dezembro, às 14:00" in reply["message"]["content"]
+
+
+async def test_a_visit_is_saved_even_if_the_conversation_expired(client) -> None:
+    form = {
+        "propertyId": "prop_010",
+        "clientName": "Ana Souza",
+        "clientEmail": "ana@example.com",
+        "clientPhone": "+1 305 555 0100",
+        "preferredDate": "2026-12-29",
+        "preferredTime": "15:00",
+        "sessionId": "gone",
+    }
+    assert (await client.post("/api/appointments", json=form)).status_code == 201

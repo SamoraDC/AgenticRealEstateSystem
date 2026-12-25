@@ -78,3 +78,11 @@ def test_stays_silent_when_in_doubt(message: str) -> None:
 )
 def test_reads_result_numbers(message: str, number: int | None) -> None:
     assert result_reference(message) == number
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["cancelar minha visita", "quando é minha visita?", "when is my visit?", "cambiar la cita"],
+)
+def test_a_requested_visit_belongs_to_scheduling(text: str) -> None:
+    assert read_intent(text) == "visit"

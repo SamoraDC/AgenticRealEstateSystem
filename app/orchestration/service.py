@@ -14,16 +14,23 @@ from pydantic import Field
 from app.agents.guardrails import redact
 from app.data import Database, DataSourceUnavailable, PropertySource, VisitBook
 from app.llm import OFFLINE, ModelChain, recorded_calls
-from app.models import Property
+from app.models import Appointment, Property
 from app.models.base import ApiModel
 from app.nlu import Language, follow_language
-from app.texts.replies import suggestions, welcome
+from app.texts.replies import suggestions, visit_sent, welcome
 from config import Settings
 from config.settings import DataMode
 
 from .router import Action
 from .sessions import SessionStore
-from .state import DISPLAY_NAMES, AgentName, ConversationState, Message, VisitDraft
+from .state import (
+    DISPLAY_NAMES,
+    AgentName,
+    ConversationState,
+    Message,
+    RequestedVisit,
+    VisitDraft,
+)
 from .swarm import TurnServices, run_turn
 from .trace import TraceLog, TurnTrace
 
@@ -142,6 +149,25 @@ class ChatService:
             ]
             self.sessions.save(state)
             return await self._reply(state, source, trace=trace, shown=turn["shown"])
+
+    async def visit_requested(self, session_id: str, visit: Appointment) -> None:
+        """Tell the agents that the form was sent, so that nobody offers it again."""
+        async with self._locks.setdefault(session_id, asyncio.Lock()):
+            state = self.sessions.load(session_id)
+            if state is None:
+                return  # the visit is valid even if the conversation expired
+            requested = RequestedVisit(
+                property_id=visit.property_id,
+                address=visit.property_address,
+                day=visit.scheduled_date,
+                at=time.fromisoformat(visit.scheduled_time),
+            )
+            state.select(visit.property_id)
+            state.visits.append(requested)
+            state.visit_draft, state.active_agent = None, "scheduling_agent"
+            text = visit_sent(requested, state.language)
+            state.dialogue.append(Message(role="assistant", content=text, agent="scheduling_agent"))
+            self.sessions.save(state)
 
     def load(self, session_id: str) -> ConversationState:
         """Return a conversation, or raise :class:`SessionNotFound`."""

@@ -71,6 +71,26 @@ _DAYS_AT: Text = {
 }
 
 
+_ALREADY_SENT: Text = {
+    "en": "Your request for {when} is waiting for the listing office. To cancel it, open the My "
+    "visits page. To add another visit, tell me the day and time.",
+    "pt": "Seu pedido para {when} aguarda a imobiliária. Para cancelar, abra a página Minhas "
+    "visitas. Para pedir outra visita, me diga o dia e a hora.",
+    "es": "Tu solicitud para el {when} espera a la inmobiliaria. Para cancelarla, abre la página "
+    "Mis visitas. Para pedir otra visita, dime el día y la hora.",
+}
+_AT: Text = {"en": "{day} at {hour}", "pt": "{day}, às {hour}", "es": "{day} a las {hour}"}
+
+
+def _already_sent(deps: AgentDeps) -> str:
+    language = deps.state.language
+    when = [
+        _AT[language].format(day=long_date(visit.day, language), hour=clock(visit.at, language))
+        for visit in deps.state.visits
+    ]
+    return _ALREADY_SENT[language].format(when=join(when, language))
+
+
 def _days(deps: AgentDeps, at: time | None = None) -> str:
     assert deps.listing is not None
     language = deps.state.language
@@ -139,4 +159,6 @@ async def answer_scheduling(deps: AgentDeps) -> Outcome:
         if hours:
             offered = join([clock(hour, language) for hour in hours], language)
             return _HOURS[language].format(day=long_date(day, language), hours=offered)
+    if state.visits and at is None:
+        return _already_sent(deps)
     return _days(deps, at)

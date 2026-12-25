@@ -42,6 +42,15 @@ class VisitDraft(ApiModel):
     at: time
 
 
+class RequestedVisit(BaseModel):
+    """A form that was sent. Contact details never enter the conversation."""
+
+    property_id: str
+    address: str
+    day: date
+    at: time
+
+
 class ConversationState(BaseModel):
     """Everything that survives from one message to the next."""
 
@@ -61,6 +70,7 @@ class ConversationState(BaseModel):
     # Written by the choice of a listing and by the calendar
     selected_id: str | None = None
     visit_draft: VisitDraft | None = None
+    visits: list[RequestedVisit] = Field(default_factory=list)
 
     def result_id(self, number: int) -> str | None:
         """Return the listing shown with this number."""

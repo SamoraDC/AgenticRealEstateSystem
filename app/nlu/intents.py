@@ -24,6 +24,9 @@ _VISIT = [
     r"\b(?:agendar|programar|concertar|reservar)\b.{0,25}\b(?:visita|cita|tour)",
     r"\b(?:quiero|quisiera|puedo|podemos|me gustaria)\s+(?:visitar|conocer)(?:lo|la)?\b",
     r"\bcuando (?:puedo|podemos) (?:visitar|conocer|ir)",
+    # A visit already requested
+    r"\b(?:cancel\w*|desmarc\w+|mudar|change|cambiar)\b.{0,20}\b(?:visitas?|visits?|appointment|cita)\b",
+    r"\b(?:quando|when|cuando|cade|status)\b.{0,20}\b(?:minha|my|mi) (?:visita|visit|appointment|cita)\b",
 ]
 
 _NEW_SEARCH = [

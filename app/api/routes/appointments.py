@@ -48,9 +48,10 @@ async def request_visit(
     app: App, request: AppointmentRequest, mode: DataMode = "mock"
 ) -> ApiResponse[Appointment]:
     """Save a request. It stays pending until the listing office confirms it."""
-    return ApiResponse(
-        data=app.visits.book(await _listing(app, request.property_id, mode), request)
-    )
+    visit = app.visits.book(await _listing(app, request.property_id, mode), request)
+    if request.session_id:
+        await app.chat.visit_requested(request.session_id, visit)
+    return ApiResponse(data=visit)
 
 
 @router.get("/{visit_id}")

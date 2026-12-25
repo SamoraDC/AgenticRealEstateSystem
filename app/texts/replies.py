@@ -4,7 +4,7 @@ from datetime import date, time
 
 from app.models import Property
 from app.nlu import Language
-from app.orchestration.state import AgentName, ConversationState, VisitDraft
+from app.orchestration.state import AgentName, ConversationState, RequestedVisit, VisitDraft
 
 from .formats import TYPES, clock, join, long_date, money, name
 
@@ -89,6 +89,25 @@ def visit_ready(draft: VisitDraft, listing: Property, language: Language) -> str
     )
 
 
+_VISIT_SENT: dict[Language, str] = {
+    "en": "Your request was sent: {day} at {hour}, at {address}. It waits for the listing office "
+    "to confirm it. You can see it or cancel it on the My visits page.",
+    "pt": "Seu pedido foi enviado: {day}, às {hour}, em {address}. Ele aguarda a confirmação da "
+    "imobiliária. Você pode acompanhar ou cancelar na página Minhas visitas.",
+    "es": "Tu solicitud fue enviada: {day} a las {hour}, en {address}. Espera la confirmación de "
+    "la inmobiliaria. Puedes verla o cancelarla en la página Mis visitas.",
+}
+
+
+def visit_sent(visit: RequestedVisit, language: Language) -> str:
+    """Tell the customer what happens after the form."""
+    return _VISIT_SENT[language].format(
+        day=long_date(visit.day, language),
+        hour=clock(visit.at, language),
+        address=visit.address.split(",")[0],
+    )
+
+
 _SUGGESTIONS: dict[str, dict[Language, list[str]]] = {
     "start": {
         "en": [
@@ -112,6 +131,11 @@ _SUGGESTIONS: dict[str, dict[Language, list[str]]] = {
         "pt": ["Fale mais sobre a opção 1", "Mostrar mais opções", "Só com piscina"],
         "es": ["Háblame de la opción 1", "Mostrar más opciones", "Solo con piscina"],
     },
+    "requested": {
+        "en": ["When is my visit?", "Show me other listings"],
+        "pt": ["Quando é minha visita?", "Quero ver outros imóveis"],
+        "es": ["¿Cuándo es mi visita?", "Quiero ver otros inmuebles"],
+    },
     "listing": {
         "en": ["Is the rent fair?", "Are pets allowed?", "I want to schedule a visit"],
         "pt": ["O preço está justo?", "Aceita animais?", "Quero agendar uma visita"],
@@ -127,6 +151,8 @@ def suggestions(state: ConversationState, free: list[tuple[date, time]]) -> list
     if state.active_agent == "scheduling_agent" and state.selected_id:
         if state.visit_draft:
             return []  # the form is the next step
+        if any(visit.property_id == state.selected_id for visit in state.visits):
+            return _SUGGESTIONS["requested"][language]
         return [
             _SLOT[language].format(day=long_date(day, language), hour=clock(at, language))
             for day, at in free

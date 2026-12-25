@@ -1,0 +1,42 @@
+{
+  "types": {
+    "Apartment": {"en": "apartment", "pt": "apartamento", "es": "apartamento"},
+    "Condo": {"en": "condo", "pt": "condo", "es": "condominio"},
+    "House": {"en": "house", "pt": "casa", "es": "casa"},
+    "Townhouse": {"en": "townhouse", "pt": "sobrado", "es": "casa adosada"},
+    "Studio": {"en": "studio", "pt": "studio", "es": "estudio"},
+    "Loft": {"en": "loft", "pt": "loft", "es": "loft"},
+    "Penthouse": {"en": "penthouse", "pt": "cobertura", "es": "ático"}
+  },
+  "amenities": {
+    "a/c": {"en": "air conditioning", "pt": "ar-condicionado", "es": "aire acondicionado"},
+    "bbq_area": {"en": "barbecue area", "pt": "churrasqueira", "es": "zona de barbacoa"},
+    "beach_access": {"en": "beach access", "pt": "acesso à praia", "es": "acceso a la playa"},
+    "business_center": {"en": "business center", "pt": "espaço de trabalho", "es": "centro de negocios"},
+    "children_playground": {"en": "playground", "pt": "parquinho", "es": "parque infantil"},
+    "concierge": {"en": "concierge", "pt": "concierge", "es": "conserjería"},
+    "doorman": {"en": "doorman", "pt": "portaria", "es": "portero"},
+    "ev_charging": {"en": "electric car charging", "pt": "carregador para carro elétrico", "es": "cargador para coche eléctrico"},
+    "gym": {"en": "gym", "pt": "academia", "es": "gimnasio"},
+    "laundry": {"en": "laundry", "pt": "lavanderia", "es": "lavandería"},
+    "ocean_view": {"en": "ocean view", "pt": "vista para o mar", "es": "vista al mar"},
+    "parking": {"en": "parking", "pt": "vaga de garagem", "es": "estacionamiento"},
+    "pet_spa": {"en": "pet spa", "pt": "spa para pets", "es": "spa para mascotas"},
+    "pool": {"en": "pool", "pt": "piscina", "es": "piscina"},
+    "private_dock": {"en": "private dock", "pt": "píer privativo", "es": "muelle privado"},
+    "rooftop": {"en": "rooftop", "pt": "terraço no topo do prédio", "es": "azotea"},
+    "smart_home": {"en": "smart home system", "pt": "automação residencial", "es": "domótica"},
+    "spa": {"en": "spa", "pt": "spa", "es": "spa"},
+    "storage_unit": {"en": "storage unit", "pt": "depósito", "es": "trastero"},
+    "tennis_court": {"en": "tennis court", "pt": "quadra de tênis", "es": "cancha de tenis"},
+    "valet": {"en": "valet", "pt": "manobrista", "es": "servicio de valet"},
+    "wine_cellar": {"en": "wine cellar", "pt": "adega", "es": "bodega de vinos"}
+  },
+  "utilities": {
+    "cable": {"en": "cable TV", "pt": "TV a cabo", "es": "TV por cable"},
+    "water": {"en": "water", "pt": "água", "es": "agua"},
+    "internet": {"en": "internet", "pt": "internet", "es": "internet"},
+    "gas": {"en": "gas", "pt": "gás", "es": "gas"},
+    "trash": {"en": "trash collection", "pt": "coleta de lixo", "es": "recogida de basura"}
+  }
+}

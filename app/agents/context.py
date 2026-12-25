@@ -135,7 +135,7 @@ def _calendar(deps: AgentDeps) -> list[str]:
 
 def _scheduling_context(deps: AgentDeps) -> list[str]:
     if deps.listing is None:
-        return ["Chosen listing: none", *_results(deps)]
+        return ["Chosen listing: none", *_results(deps), *_requested(deps)]
     listing, draft = deps.listing, deps.state.visit_draft
     lines = [
         f"Chosen listing: {listing.formatted_address}, {facts.usd(listing.price)}/month",
@@ -143,7 +143,19 @@ def _scheduling_context(deps: AgentDeps) -> list[str]:
     ]
     if draft:
         lines.append(f"The form is open with {draft.day} at {draft.at:%H:%M}, not sent yet")
-    return lines
+    return lines + _requested(deps)
+
+
+def _requested(deps: AgentDeps) -> list[str]:
+    """List the forms already sent. Only the interface can cancel them."""
+    if not deps.state.visits:
+        return []
+    visits = [f"- {v.day} at {v.at:%H:%M}, {v.address}" for v in deps.state.visits]
+    title = (
+        "Requests already sent, waiting for the listing office. The customer can cancel them on "
+        'the page "My visits":'
+    )
+    return [title, *visits]
 
 
 _SECTIONS = {
