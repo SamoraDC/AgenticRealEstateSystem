@@ -71,7 +71,8 @@ function Footer() {
   const { health, t } = useApp();
   return (
     <footer className="border-t border-secondary-200 bg-white">
-      <div className="page flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-6 text-sm text-secondary-600">
+      {/* The space below keeps the links out of the way of the chat button */}
+      <div className="page flex flex-wrap items-center justify-between gap-x-6 gap-y-2 pb-24 pt-6 text-sm text-secondary-600">
         <p>
           © {new Date().getFullYear()} {t.title}
         </p>
