@@ -1,41 +1,64 @@
+# Secrets and local configuration
 .env
-.cache/
+.env.*
+!.env.example
+
+# Python
 __pycache__/
-.api_usage.json
+*.py[cod]
 .venv/
-.claude/
-Claude.json
+venv/
+.cache/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.egg-info/
+build/
 
-
-
-# Removed Windows wrapper files per user request
-hive-mind-prompt-*.txt
-
-# Claude Flow generated files
-.claude/settings.local.json
-.mcp.json
-claude-flow.config.json
-.swarm/
-.hive-mind/
-.claude-flow/
-memory/
-coordination/
-memory/claude-flow-data.json
-memory/sessions/*
-!memory/sessions/README.md
-memory/agents/*
-!memory/agents/README.md
-coordination/memory_bank/*
-coordination/subtasks/*
-coordination/orchestration/*
+# Local databases (sessions, visits and RentCast cache live in data/app.db)
 *.db
 *.db-journal
+*.db-shm
 *.db-wal
 *.sqlite
 *.sqlite-journal
 *.sqlite-wal
-claude-flow
-# Removed Windows wrapper files per user request
-hive-mind-prompt-*.txt
-.roo
+*.duckdb
+
+# Logs
+*.log
+
+# Frontend (dist is versioned on purpose: the API serves it without a build step)
+node_modules/
+.vite/
+*.tsbuildinfo
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Claude Code, Claude Flow and Roo generated files
 .claude/
+.mcp.json
+Claude.json
+claude-flow
+claude-flow.config.json
+.swarm/
+.hive-mind/
+.claude-flow/
+.roo
+hive-mind-prompt-*.txt
+memory/*
+!memory/agents/
+!memory/sessions/
+memory/agents/*
+!memory/agents/README.md
+memory/sessions/*
+!memory/sessions/README.md
+coordination/
