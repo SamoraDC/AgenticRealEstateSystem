@@ -1,17 +1,9 @@
-"""
-Sistema Agêntico de IA para Busca e Agendamento de Imóveis
+"""Agentic Real Estate: rental search, property questions and visit scheduling."""
 
-Arquitetura LangGraph-Swarm com PydanticAI para lógica de agentes.
-"""
+import os
 
-__version__ = "1.0.0"
-__author__ = "Agentic Real Estate Team"
+# PydanticAI prints a banner and checks PyPI for updates once a day. A server should do neither.
+os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
+os.environ.setdefault("PYDANTIC_AI_NO_VERSION_CHECK", "1")
 
-from .orchestration.swarm import SwarmOrchestrator
-from .utils.logging import setup_logging, get_logger
-
-__all__ = [
-    "SwarmOrchestrator",
-    "setup_logging", 
-    "get_logger"
-] 
+__version__ = "2.0.0"

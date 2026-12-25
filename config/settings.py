@@ -1,347 +1,122 @@
-"""
-Configurações centrais do sistema agêntico.
+"""Settings read from environment variables and from the ``.env`` file.
 
-Seguindo melhores práticas de configuração hierárquica e tipagem forte.
+No secret has a default value here. A missing key turns the matching provider off and the
+application says so, instead of pretending that it works.
 """
 
-import os
+import re
+from datetime import time
 from functools import lru_cache
-from typing import Dict, Any, Optional
-from pydantic import Field, validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pathlib import Path
+from typing import Annotated, Any, Literal
 
-class DatabaseConfig(BaseSettings):
-    """Configurações de banco de dados."""
-    
-    model_config = SettingsConfigDict(
-        env_prefix="DB_",
-        env_file=".env",
-        case_sensitive=False,
-        extra="ignore"  # Ignorar variáveis extras que não pertencem a este modelo
-    )
-    
-    url: str = Field(default="sqlite:///./real_estate.db")
-    echo: bool = Field(default=False)
-    pool_size: int = Field(default=5)
-    max_overflow: int = Field(default=10)
+from pydantic import AliasChoices, BeforeValidator, Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+DataMode = Literal["mock", "real"]
+
+_PLACEHOLDER = re.compile(r"^(sk-or-v1-)?(your|<|xxx|changeme)", re.IGNORECASE)
 
 
-class RedisConfig(BaseSettings):
-    """Configurações do Redis."""
-    
-    model_config = SettingsConfigDict(
-        env_prefix="REDIS_",
-        env_file=".env",
-        case_sensitive=False,
-        extra="ignore"  # Ignorar variáveis extras
-    )
-    
-    url: str = Field(default="redis://localhost:6379/0")
-    password: Optional[str] = None
-    max_connections: int = Field(default=10)
+def _drop_placeholder(value: Any) -> Any:
+    """Treat template values such as ``your_groq_api_key`` as "not configured"."""
+    if isinstance(value, str):
+        value = value.strip()
+        if not value or _PLACEHOLDER.match(value):
+            return None
+    return value
 
 
-class DuckDBConfig(BaseSettings):
-    """Configurações do DuckDB para dados Mock."""
-    
-    model_config = SettingsConfigDict(
-        env_prefix="DUCKDB_",
-        env_file=".env",
-        case_sensitive=False,
-        extra="ignore"
-    )
-    
-    # Database file path
-    db_path: str = Field(default="data/properties.duckdb", description="Caminho para o arquivo DuckDB")
-    
-    # Auto-migration settings
-    auto_migrate: bool = Field(default=True, description="Migrar automaticamente dados mock na inicialização")
-    force_reload: bool = Field(default=False, description="Forçar recarga dos dados mesmo se já existirem")
-    
-    # Backup settings  
-    backup_enabled: bool = Field(default=False, description="Habilitar backup automático")
-    backup_interval_hours: int = Field(default=24, description="Intervalo de backup em horas")
-    backup_path: str = Field(default="data/backups/", description="Diretório para backups")
+def _split_commas(value: Any) -> Any:
+    if isinstance(value, str):
+        return [item.strip() for item in value.split(",") if item.strip()]
+    return value
 
 
-class GroqConfig(BaseSettings):
-    """Configurações do Groq LLM Provider."""
-
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        case_sensitive=False,
-        extra="ignore"
-    )
-
-    api_key: str = Field(default="", alias="GROQ_API_KEY")
-    base_url: str = Field(default="https://api.groq.com/openai/v1")
-    default_model: str = Field(default="openai/gpt-oss-120b")
-
-
-class ModelConfig(BaseSettings):
-    """Configurações de modelos LLM."""
-
-    model_config = SettingsConfigDict(
-        env_prefix="LLM_",
-        env_file=".env",
-        case_sensitive=False,
-        extra="ignore"  # Ignorar variáveis extras
-    )
-
-    # Configurações globais - usando Groq
-    provider: str = Field(default="groq")
-    default_model: str = Field(default="openai/gpt-oss-120b")
-    temperature: float = Field(default=0.3, ge=0.0, le=2.0)
-    max_tokens: int = Field(default=5000, gt=0)
-
-    # Configurações por agente - usando modelo Groq
-    search_model: str = Field(default="openai/gpt-oss-120b")
-    property_model: str = Field(default="openai/gpt-oss-120b")
-    scheduling_model: str = Field(default="openai/gpt-oss-120b")
-    supervisor_model: str = Field(default="openai/gpt-oss-120b")
-    manager_model: str = Field(default="openai/gpt-oss-120b")
-
-
-class DataLayerConfig(BaseSettings):
-    """Configurações da camada de dados."""
-
-    model_config = SettingsConfigDict(
-        env_prefix="DATA_",
-        env_file=".env",
-        case_sensitive=False,
-        extra="ignore"
-    )
-
-    # Data Mode: mock or real
-    mode: str = Field(
-        default="mock",
-        description="Data source mode: 'mock' for development, 'real' for production"
-    )
-
-    # Mock data settings
-    mock_data_path: str = Field(
-        default="app/data/fixtures",
-        description="Path to mock data JSON files"
-    )
-
-    @validator("mode")
-    def validate_mode(cls, v):
-        allowed = {"mock", "real"}
-        v_lower = v.lower()
-        if v_lower not in allowed:
-            raise ValueError(f"Data mode must be one of {allowed}")
-        return v_lower
-
-
-class APIConfig(BaseSettings):
-    """Configurações de APIs externas."""
-
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        case_sensitive=False,
-        extra="ignore"  # Ignorar variáveis extras
-    )
-
-    # OpenRouter
-    openrouter_key: str = Field(default="", alias="OPENROUTER_API_KEY")
-    openrouter_url: str = Field(default="https://openrouter.ai/api/v1")
-
-    # RentCast API - Configuração principal
-    rentcast_api_key: str = Field(
-        default="01e1101b77c54f1b8e804ba212a4ccfc",
-        description="Chave da API RentCast"
-    )
-    rentcast_base_url: str = Field(
-        default="https://api.rentcast.io/v1",
-        description="URL base da API RentCast"
-    )
-
-    # Google Calendar
-    google_credentials_path: str = Field(default="credentials.json")
-    google_token_path: str = Field(default="token.json")
-    google_calendar_credentials: Optional[str] = Field(
-        default=None,
-        description="Credenciais do Google Calendar (JSON)"
-    )
-    google_calendar_id: str = Field(
-        default="primary",
-        description="ID do calendário do Google Calendar"
-    )
-
-    # Outras APIs de imóveis
-    freewebapi_key: Optional[str] = Field(default=None, alias="FREEWEBAPI_KEY")
-
-    # Rate limiting
-    max_requests_per_minute: int = Field(default=60, description="Máximo de requests por minuto")
-    request_timeout: int = Field(default=30, description="Timeout de requests em segundos")
-
-
-class SecurityConfig(BaseSettings):
-    """Configurações de segurança."""
-    
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        case_sensitive=False,
-        extra="ignore"  # Ignorar variáveis extras
-    )
-    
-    secret_key: str = Field(default="dev-secret-key-change-in-production")
-    token_expire_minutes: int = Field(default=30)
-    rate_limit_requests: int = Field(default=100)
-    rate_limit_window: int = Field(default=60)
-
-
-class ObservabilityConfig(BaseSettings):
-    """Configurações de observabilidade."""
-
-    model_config = SettingsConfigDict(
-        env_prefix="OBS_",
-        env_file=".env",
-        case_sensitive=False,
-        extra="ignore"  # Ignorar variáveis extras
-    )
-
-    # Logging
-    log_level: str = Field(default="INFO")
-    log_format: str = Field(default="json")
-
-    # Metrics
-    metrics_enabled: bool = Field(default=True)
-    metrics_port: int = Field(default=8090)
-
-    # Tracing
-    tracing_enabled: bool = Field(default=True)
-    jaeger_endpoint: Optional[str] = None
-
-    # Logfire (mantido - integrado com PydanticAI)
-    logfire_token: Optional[str] = Field(default=None, alias="LOGFIRE_TOKEN")
-
-
-class ResilienceConfig(BaseSettings):
-    """Configurações de resiliência."""
-    
-    model_config = SettingsConfigDict(
-        env_prefix="RESILIENCE_",
-        env_file=".env",
-        case_sensitive=False,
-        extra="ignore"  # Ignorar variáveis extras
-    )
-    
-    # Circuit Breaker
-    circuit_enabled: bool = Field(default=True)
-    failure_threshold: int = Field(default=5)
-    recovery_timeout: int = Field(default=60)
-    
-    # Retry
-    max_retries: int = Field(default=3)
-    retry_delay: float = Field(default=1.0)
-    retry_backoff: float = Field(default=2.0)
-    
-    # Timeout
-    default_timeout: float = Field(default=30.0)
-
-
-class SwarmConfig(BaseSettings):
-    """Configurações específicas do Swarm."""
-    
-    model_config = SettingsConfigDict(
-        env_prefix="SWARM_",
-        env_file=".env",
-        case_sensitive=False,
-        extra="ignore"  # Ignorar variáveis extras
-    )
-    
-    # Handoff
-    handoff_timeout: float = Field(default=5.0)
-    max_handoffs: int = Field(default=10)
-    
-    # Context
-    context_window: int = Field(default=4000)
-    context_overlap: int = Field(default=200)
-    
-    # Agent-specific - usando modelo Groq
-    agents: Dict[str, Dict[str, Any]] = Field(
-        default_factory=lambda: {
-            "search": {
-                "model": "openai/gpt-oss-120b",
-                "temperature": 0.3,
-                "max_tokens": 3000,
-                "priority": 1
-            },
-            "property": {
-                "model": "openai/gpt-oss-120b",
-                "temperature": 0.3,
-                "max_tokens": 4000,
-                "priority": 2
-            },
-            "scheduling": {
-                "model": "openai/gpt-oss-120b",
-                "temperature": 0.2,
-                "max_tokens": 2000,
-                "priority": 3
-            },
-            "supervisor": {
-                "model": "openai/gpt-oss-120b",
-                "temperature": 0.2,
-                "max_tokens": 3000,
-                "priority": 0  # Highest priority
-            },
-            "manager": {
-                "model": "openai/gpt-oss-120b",
-                "temperature": 0.1,
-                "max_tokens": 4000,
-                "priority": 0
-            }
-        }
-    )
+Secret = Annotated[SecretStr | None, BeforeValidator(_drop_placeholder)]
+OptionalText = Annotated[str | None, BeforeValidator(_drop_placeholder)]
+CommaSeparated = Annotated[list[str], NoDecode, BeforeValidator(_split_commas)]
 
 
 class Settings(BaseSettings):
-    """Configurações principais do sistema."""
-    
+    """Everything that can be configured without touching the code."""
+
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=PROJECT_ROOT / ".env",
         env_file_encoding="utf-8",
-        case_sensitive=False,
-        extra="ignore"
+        env_ignore_empty=True,
+        extra="ignore",
+        populate_by_name=True,
     )
-    
-    # Meta
-    app_name: str = Field(default="Agentic Real Estate")
-    app_version: str = Field(default="1.0.0")
-    environment: str = Field(default="development")
-    debug: bool = Field(default=True)
-    
-    # Sub-configurações
-    data_layer: DataLayerConfig = Field(default_factory=DataLayerConfig)
-    database: DatabaseConfig = Field(default_factory=DatabaseConfig)
-    redis: RedisConfig = Field(default_factory=RedisConfig)
-    duckdb: DuckDBConfig = Field(default_factory=DuckDBConfig)
-    groq: GroqConfig = Field(default_factory=GroqConfig)
-    models: ModelConfig = Field(default_factory=ModelConfig)
-    apis: APIConfig = Field(default_factory=APIConfig)
-    security: SecurityConfig = Field(default_factory=SecurityConfig)
-    observability: ObservabilityConfig = Field(default_factory=ObservabilityConfig)
-    resilience: ResilienceConfig = Field(default_factory=ResilienceConfig)
-    swarm: SwarmConfig = Field(default_factory=SwarmConfig)
-    
-    @validator("environment")
-    def validate_environment(cls, v):
-        allowed = {"development", "staging", "production"}
-        if v not in allowed:
-            raise ValueError(f"Environment must be one of {allowed}")
-        return v
-    
-    @property
-    def is_production(self) -> bool:
-        return self.environment == "production"
-    
-    @property
-    def is_development(self) -> bool:
-        return self.environment == "development"
+
+    # Application
+    app_name: str = "Agentic Real Estate"
+    environment: str = "development"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(
+        "INFO", validation_alias=AliasChoices("LOG_LEVEL", "OBS_LOG_LEVEL")
+    )
+    api_host: str = "127.0.0.1"
+    api_port: int = 8000
+    cors_origins: CommaSeparated = [
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://localhost:8000",
+    ]
+    dashboard_enabled: bool = True
+    database_path: Path = PROJECT_ROOT / "data" / "app.db"
+    session_ttl_hours: int = Field(72, ge=1)
+    chat_messages_per_minute: int = Field(20, ge=1)
+
+    # Listings: "mock" is the local catalogue, "real" is RentCast
+    data_mode: DataMode = "mock"
+    rentcast_api_key: Secret = None
+    rentcast_base_url: str = "https://api.rentcast.io/v1"
+    rentcast_monthly_limit: int = Field(50, ge=0)
+    rentcast_cache_hours: int = Field(24, ge=1)
+    rentcast_default_city: str = "Miami"
+    rentcast_default_state: str = "FL"
+
+    # Language models. Every provider below has a free tier; configure as many as you want.
+    groq_api_key: Secret = None
+    google_api_key: Secret = Field(
+        None, validation_alias=AliasChoices("GOOGLE_API_KEY", "GEMINI_API_KEY")
+    )
+    openrouter_api_key: Secret = None
+    cloudflare_api_token: Secret = None
+    cloudflare_account_id: OptionalText = None
+    nvidia_api_key: Secret = None
+    ollama_base_url: OptionalText = None
+    ollama_model: str = "gemma4:e2b"
+    llm_chain: CommaSeparated = []
+    llm_temperature: float = Field(0.2, ge=0, le=2)
+    llm_max_tokens: int = Field(1024, ge=256)
+    llm_timeout_seconds: float = Field(15, gt=0)
+    turn_timeout_seconds: float = Field(45, gt=0)
+    max_handoffs_per_turn: int = Field(2, ge=0)
+    history_messages: int = Field(12, ge=2)
+
+    # Visits
+    visit_opens: time = time(9)
+    visit_closes: time = time(18)
+    visit_on_saturdays: bool = False
+    visit_slot_minutes: int = Field(60, ge=15, le=240)
+    visit_min_notice_hours: int = Field(2, ge=0)
+    visit_max_days_ahead: int = Field(60, ge=1)
+
+    # Observability
+    logfire_token: Secret = None
+    logfire_include_content: bool = False
+
+    @model_validator(mode="after")
+    def _check_visit_hours(self) -> "Settings":
+        if self.visit_opens >= self.visit_closes:
+            raise ValueError("VISIT_OPENS must be earlier than VISIT_CLOSES")
+        return self
 
 
-@lru_cache()
+@lru_cache
 def get_settings() -> Settings:
-    """Retorna instância singleton das configurações."""
-    return Settings() 
+    """Return the settings of this process, read once."""
+    return Settings()
