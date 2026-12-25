@@ -29,7 +29,7 @@ store_routing_decision() {
 
     # Store in memory via claude-flow hooks
     npx claude-flow@alpha hooks post-edit \
-        --file "app/agents/router.py" \
+        --file "app/orchestration/router.py" \
         --memory-key "swarm/routing/${agent}_to_${target}" \
         --value "{\"intent\":\"${intent}\",\"confidence\":${confidence},\"trigger\":\"${trigger}\",\"timestamp\":\"$(date -Iseconds)\"}"
 
@@ -82,7 +82,7 @@ npx claude-flow@alpha hooks notify \
     --value "{
         \"rules\": {
             \"scheduling_requires_property\": true,
-            \"max_handoff_count\": 3,
+            \"max_handoff_count\": 2,
             \"context_preservation_required\": true
         },
         \"updated_at\": \"$(date -Iseconds)\"
