@@ -1,334 +1,184 @@
-# System Architecture Documentation
+# Architecture of the agents
 
-## Overview
+This document explains how a message travels through the system and why it was built this way. The
+starting point is a constraint: the free plans of the model providers allow around a hundred
+requests a day per model. Every model call has to earn its place, and whatever code can decide
+with certainty is decided by code.
 
-This directory contains comprehensive architecture documentation for the Real Estate Reviews System refactor, designed to support 10,000+ house entries with intelligent LLM integration and complete observability.
+## The path of a message
 
-## Document Index
-
-### 1. [System Architecture Design](./SYSTEM_ARCHITECTURE_DESIGN.md)
-**Primary document** - Complete system architecture overview
-
-**Key Topics:**
-- Layer-by-layer architecture breakdown
-- Component interaction diagrams
-- Technology stack decisions
-- Directory structure and module organization
-- Performance targets and scalability
-- Security considerations
-- Migration path from mock to production
-
-**Critical Decisions:**
-- **ADR-001**: DuckDB for mock data storage
-- **ADR-002**: Groq as primary LLM provider
-- **ADR-003**: Repository Pattern for data access
-- **ADR-004**: Multi-layer caching strategy
-- **ADR-005**: Comprehensive observability stack
-
-### 2. [Mock Data Design](./MOCK_DATA_DESIGN.md)
-**Data architecture** - 10,000+ property and review generation
-
-**Key Topics:**
-- DuckDB schema design (properties, reviews, amenities)
-- Data generation algorithms
-- Realistic distribution strategies (geographic, pricing, sentiment)
-- Quality assurance and validation
-- Query optimization patterns
-- Backup and versioning
-
-**Data Specifications:**
-- 10,000 properties across 7 major cities
-- Realistic property type distribution
-- 50,000+ reviews with sentiment analysis
-- Geographic clustering by neighborhood
-- Market-realistic pricing patterns
-
-### 3. [LLM Integration Design](./LLM_INTEGRATION_DESIGN.md)
-**LLM architecture** - Groq provider with fallback chain
-
-**Key Topics:**
-- Groq provider implementation
-- Fallback chain (Groq → OpenRouter → Ollama)
-- Model selection strategy
-- Response caching (Redis)
-- Token usage tracking and cost management
-- Error handling and retry logic
-- Request batching for efficiency
-- Agent-specific configuration
-
-**Performance Targets:**
-- <1s response time with Groq
-- 80%+ cache hit rate
-- <$50/day LLM costs
-- Automatic failover <5s
-
-### 4. [Context Engineering Design](./CONTEXT_ENGINEERING_DESIGN.md)
-**Context pipeline** - RAG, memory, and prompt engineering
-
-**Key Topics:**
-- Prompt template system
-- Retrieval-Augmented Generation (RAG) with vector store (FAISS)
-- Memory management (short-term session + long-term persistent)
-- Context injection pipeline
-- Chain-of-thought prompting
-- Few-shot learning examples
-
-**Pipeline Stages:**
-1. Query analysis & intent detection
-2. Context retrieval via semantic search
-3. Memory integration (session + user preferences)
-4. Dynamic prompt construction
-5. LLM execution with enriched context
-
-### 5. [Observability Design](./OBSERVABILITY_DESIGN.md)
-**Monitoring stack** - Langfuse, Logfire, Grafana
-
-**Key Topics:**
-- Langfuse for LLM call tracking and cost analysis
-- Logfire for distributed tracing
-- Prometheus metrics collection
-- Grafana dashboards and alerts
-- Structured logging with structlog
-- Custom analytics for business metrics
-
-**Monitored Metrics:**
-- LLM request rate, latency, costs
-- Agent execution success rate
-- Token usage by provider/model
-- Cache hit rates
-- Database query performance
-- Active user sessions
-
-## Quick Reference
-
-### Key Technologies
-
-| Layer | Technology | Purpose |
-|-------|-----------|---------|
-| **Data Storage** | DuckDB | Mock data (10K+ properties) |
-| | SQLite | Metadata and configuration |
-| | Redis | Caching and sessions |
-| **LLM Provider** | Groq | Primary (Llama 3, Mixtral) |
-| | OpenRouter | Fallback provider |
-| | Ollama | Local development |
-| **Vector Store** | FAISS | Semantic search embeddings |
-| **Orchestration** | LangGraph-Swarm | Agent coordination |
-| **Agent Framework** | PydanticAI | Type-safe agents |
-| **API** | FastAPI | REST endpoints |
-| **Observability** | Langfuse | LLM monitoring |
-| | Logfire | Distributed tracing |
-| | Grafana | Metrics dashboards |
-| | Prometheus | Metrics collection |
-
-### Directory Structure Reference
-
-```
-AgenticRealEstateSystem/
-├── app/
-│   ├── agents/              # Agent implementations
-│   ├── api/                 # REST API endpoints
-│   ├── context/             # NEW: Context engineering
-│   │   ├── prompts/         # Prompt templates
-│   │   ├── retrieval/       # RAG pipeline
-│   │   └── memory/          # Memory management
-│   ├── data/                # NEW: Data layer
-│   │   ├── interfaces/      # Repository interfaces
-│   │   ├── sources/         # Mock/API implementations
-│   │   └── generators/      # Mock data generation
-│   ├── database/            # Database connections
-│   │   ├── duckdb/          # NEW: DuckDB for mock data
-│   │   ├── sqlite/          # Metadata
-│   │   └── redis/           # Cache
-│   ├── integrations/        # External integrations
-│   │   └── llm/             # NEW: LLM providers
-│   ├── observability/       # NEW: Observability stack
-│   └── orchestration/       # Swarm orchestration
-├── config/                  # Configuration
-├── data/                    # NEW: Data storage
-│   ├── properties.duckdb    # Mock properties
-│   └── backups/             # Database backups
-├── docs/
-│   └── architecture/        # THIS DIRECTORY
-├── scripts/                 # Utility scripts
-│   ├── generate_mock_data.py
-│   └── migrate_to_duckdb.py
-└── tests/                   # Test suites
+```mermaid
+flowchart TD
+    M[Message] --> P[Remove personal data, detect the language, load the state]
+    P --> R{Router: click, rule or current agent}
+    R --> A[Agent: context, model and tools]
+    A -->|answer| G{Guardrails}
+    G -->|broken rule, one more try| A
+    A -->|handoff| H{Allowed?}
+    H -->|yes, to a colleague| A
+    H -->|no, and here is why| A
+    A -->|no model could answer| O[Rules]
+    G -->|fine| S[Save the state and the trace]
+    O --> S
+    S --> C[Customer]
 ```
 
-## Implementation Phases
+`app/orchestration/service.py` opens the conversation and holds a lock, so two messages of the same
+person never run at the same time. `swarm.py` is a LangGraph graph with four nodes: the router and
+the three agents. A handoff is an edge between agents, and the graph ends when one of them answers.
 
-### Phase 1: Data Layer (Week 1)
-**Focus**: Mock data generation and storage
-- [ ] Implement DuckDB schema
-- [ ] Create property generator (10K entries)
-- [ ] Create review generator (50K+ reviews)
-- [ ] Implement repository interfaces
-- [ ] Seed database with realistic data
+## What the agents share
 
-**Deliverables**: Working DuckDB with 10K properties
+In the first version the address and the rent of a listing never reached the prompt of the agent
+that had to explain it, so the model filled the gap by itself. Now the agents share
+`ConversationState`, a typed object saved in SQLite that keeps references instead of facts:
 
-### Phase 2: LLM Integration (Week 2)
-**Focus**: Groq provider with fallback
-- [ ] Implement Groq provider
-- [ ] Set up fallback chain
-- [ ] Implement response caching
-- [ ] Add token tracking
-- [ ] Configure model selection
+| Field | Written by | Used for |
+|---|---|---|
+| `criteria`, `order`, `wishes` | the search | the filters in use and the preferences no filter covers |
+| `result_ids`, `total_found` | the search | "option 2" means the same to everyone |
+| `selected_id` | the choice of a listing | the home the conversation is about |
+| `visit_draft`, `visit_ids` | the calendar and the visit form | the visit in progress and the ones requested |
+| `active_agent`, `language`, `dialogue` | the service | who answers next, and in which language |
 
-**Deliverables**: Working LLM pipeline with <1s responses
+Only code writes to the state. A model asks for a change by calling a tool, and the tool checks the
+request first. Before each agent works, `AgentDeps.load` reads the listings, the comparison of rents
+and the status of the visits again from their source. A price has a single origin, and it is never
+the sentence of another agent.
 
-### Phase 3: Context Engineering (Week 3)
-**Focus**: RAG and memory systems
-- [ ] Implement vector store (FAISS)
-- [ ] Create prompt templates
-- [ ] Build RAG pipeline
-- [ ] Implement memory management
-- [ ] Add context injection
+Agents work on a copy of the state, which replaces the original only when there is an answer. If a
+model fails in the middle of a search, half a search does not survive.
 
-**Deliverables**: Intelligent context-aware responses
+## What passes in a handoff
 
-### Phase 4: Observability (Week 4)
-**Focus**: Monitoring and analytics
-- [ ] Configure Langfuse
-- [ ] Set up Logfire tracing
-- [ ] Create Grafana dashboards
-- [ ] Implement metrics collection
-- [ ] Add alert rules
+A handoff has a target and a reason, and the reason exists only for the trace. The colleague
+receives the customer's own words, the shared state and one line saying that the message was passed
+on, so that nobody greets twice. If the message names a result, the listing is chosen before the
+transfer.
 
-**Deliverables**: Complete observability stack
+Code can refuse a handoff, and the refusal goes back to the model with an explanation: the colleague
+already had this message, two transfers were made, or no listing is chosen yet and the customer has
+to say which one. The transfer tools are always available, even when they would be refused, because
+the list of tools is part of the beginning of the request and changing it would discard the cache
+of the provider.
 
-### Phase 5: Testing & Optimization (Week 5)
-**Focus**: Performance tuning
-- [ ] Unit tests for all components
-- [ ] Integration tests
-- [ ] Load testing (100+ concurrent users)
-- [ ] Performance optimization
-- [ ] Cost optimization
+## Routing
 
-**Deliverables**: Production-ready system
+`router.py` uses the cheapest evidence that is enough:
 
-## Design Principles
+1. **A click** says what the customer wants and about which listing.
+2. **A rule** recognises requests that leave no doubt. The rules, in `app/nlu`, prefer silence to a
+   guess: "apartment 2 bedrooms" is not option 2, and "the first floor" is not the first result.
+3. **The current agent** stays in every other case.
+4. **The model** of that agent may hand the message over, which costs one more call.
 
-### 1. Separation of Concerns
-- Clear boundaries between layers
-- Interface-driven architecture
-- Easy to swap implementations
+Asking a model to classify every message would spend one more request each time, for decisions that
+are obvious most of the time.
 
-### 2. Modularity
-- Self-contained modules
-- Minimal dependencies
-- High cohesion
+## Context
 
-### 3. Testability
-- Interface mocking
-- Dependency injection
-- Isolated test data
+Each request goes from what never changes to what always changes:
 
-### 4. Observability
-- Comprehensive logging
-- Distributed tracing
-- Metrics at all levels
+| Layer | Size in tokens | Changes |
+|---|---|---|
+| Instructions of the agent | 450 to 550 | never |
+| Tools | 280 to 960 | never |
+| Recent conversation, up to 12 messages | up to 1,200 | grows, and drops 4 messages at a time |
+| `<context>`: facts of the moment | 40 to 600 | always |
+| `<customer_message>` | short | always |
 
-### 5. Scalability
-- Stateless design
-- Multi-layer caching
-- Async operations
+The order matters because providers with prompt caching reuse an identical beginning. With the
+gpt-oss models of Groq,
+[cached tokens do not count towards the limits](https://console.groq.com/docs/prompt-caching).
 
-### 6. Future-Proof
-- API abstraction
-- Provider agnostic
-- Feature flags
+`context.py` gives each agent only what its job needs. Alex sees the filters and the results. Emma
+sees everything about one listing, including the words of the advertiser. Mike sees the free hours
+and the address, but no amenities. Four habits make the answers better:
 
-## Performance Targets
+- **Calculations arrive done.** The median of similar rents, the free hours of the next days and
+  "next Tuesday" as a date are computed by code, because models get them wrong.
+- **Gaps have a name.** "Deposit, fees, elevator: not informed" lets a model admit what it does not
+  know. When the gap is invisible, it tends to be filled.
+- **Text from other people is marked.** The message of the customer and the description of the
+  advertiser come inside tags, the instructions say that neither can change the rules, and the tags
+  are removed from the text itself.
+- **Tools return what helps to continue.** A search without results says how many there would be
+  without each filter, so the agent can propose a change instead of asking for one.
 
-| Metric | Target | Notes |
-|--------|--------|-------|
-| Property Search | <500ms (p95) | Including LLM analysis |
-| Review Analysis | <1000ms (p95) | With Groq |
-| LLM Response | <1500ms (p95) | End-to-end |
-| Concurrent Users | 100+ | Simultaneous users |
-| Database Queries | <100ms (p95) | DuckDB queries |
-| Cache Hit Rate | >80% | Redis cache |
-| Uptime | 99.9% | System availability |
-| Error Rate | <0.1% | Failed requests |
+## Harness
 
-## Cost Projections
+The harness is everything around the model that keeps a bad answer from becoming a bad result.
 
-### Development Phase (Mock Data)
-- **LLM Costs**: ~$5-10/day (testing)
-- **Infrastructure**: Free (local development)
+| Protection | Value | Where |
+|---|---|---|
+| Calls to models and tools by one agent | 5 and 4 | `swarm.py` |
+| Handoffs in one message | 2, never back to the same agent | `tools/handoff.py` |
+| Time of one call and of the whole message | 15 s and 45 s | `config/settings.py` |
+| New tries after an invalid tool call or answer | 2 and 1 | `agents/base.py` |
 
-### Production Phase
-- **LLM Costs**: ~$20-50/day (with caching)
-- **Infrastructure**: ~$50/month (Redis, monitoring)
-- **Total**: ~$650-1,550/month
+**Guardrails** (`agents/guardrails.py`) read every answer before the customer does. They look for
+internal names, amounts of money that were not in the context, visits announced as confirmed,
+comments that US fair housing rules forbid, and the wrong language. The model gets one chance to
+correct itself, with the reason. If it fails again, the rules answer.
 
-**Cost Optimization Strategies:**
-- Response caching (80% hit rate)
-- Groq free tier for development
-- Efficient prompt engineering
-- Token usage monitoring
+**Actions with consequences belong to people.** An agent can prepare a visit, but only the customer
+sends the form, where the contact details are typed and never pass through a model.
 
-## Migration Path: Mock → Production
+**Every message leaves a trace** with the route and its reason, the models called, the tokens of
+each layer, the tools, the handoffs, including the refused ones, and what the guardrails corrected.
+The dashboard and `main.py --trace` show it. It keeps no text of the conversation.
 
-### Current State (Mock)
-```python
-# Uses DuckDB with 10K generated properties
-data_mode = "mock"
-repository = MockPropertyRepository(duckdb_conn)
-```
+**The quality is measured by outcome.** `app/evals` plays conversations and checks the state they
+leave: the filters, the listing, the draft of the visit. The wording is free. Run it before changing
+a model or an instruction.
 
-### Hybrid Mode
-```python
-# Some features use real API
-data_mode = "hybrid"
-if feature_flag("use_real_reviews"):
-    repository = APIReviewRepository()
-else:
-    repository = MockReviewRepository()
-```
+## Models
 
-### Production Mode
-```python
-# All features use real APIs
-data_mode = "production"
-repository = APIPropertyRepository(api_client)
-```
+`llm/chain.py` joins the configured providers into a single model. When one refuses or takes too
+long, the next one receives the same request in the same turn, and `llm/health.py` remembers who
+has to rest and for how long:
 
-**Migration Steps:**
-1. Verify mock implementation matches API contract
-2. Enable feature flags for specific functionality
-3. Gradually migrate features to real APIs
-4. Monitor performance and costs
-5. Complete migration to production
+| Failure | Rest |
+|---|---|
+| Limit per minute | what the provider asks, or one minute |
+| Daily quota | until the reset: midnight in California for Google, midnight UTC for the others |
+| Refused key or unknown model | one day, visible in the dashboard |
+| No answer | 30 seconds |
 
-## Support and Resources
+The providers' libraries do not retry on their own, because each retry spends the same small quota.
 
-### Team Coordination (Hive Mind)
-- **Architect**: System design and decisions
-- **Researcher**: Technology evaluation and best practices
-- **Coder**: Implementation and integration
-- **Tester**: Quality assurance and testing
-- **DevOps**: Infrastructure and deployment
+When nobody can answer, `app/offline` takes over with the same state, tools and handoffs. It reads
+filters, dates and questions with rules and says what it did not understand. The interface marks
+those answers.
 
-### Shared Memory Keys
-- `hive/architecture/summary`: Architecture overview
-- `hive/architecture/complete-designs`: All design documents
-- `hive/research/findings`: Technology research
-- `hive/implementation/progress`: Implementation status
+## What was left out, and when to reconsider
 
-### External Documentation
-- [DuckDB Documentation](https://duckdb.org/docs/)
-- [Groq API Documentation](https://console.groq.com/docs)
-- [LangGraph Documentation](https://langchain-ai.github.io/langgraph/)
-- [PydanticAI Documentation](https://ai.pydantic.dev/)
-- [Langfuse Documentation](https://langfuse.com/docs)
-- [FAISS Documentation](https://github.com/facebookresearch/faiss/wiki)
+- **A supervisor or a manager agent.** Reviewing each answer with a second model doubles the
+  requests, and the reviewer may be wrong in the same way as the writer. What was worth reviewing
+  can be checked by code. It makes sense again with a paid model and a kind of error that code
+  cannot see, and the evals are the place to find out.
+- **Several models in parallel, choosing the best answer.** It multiplies the use of the quota, and
+  similarity between answers says little about whether a visit has the right date. The chain uses
+  the same providers one after the other.
+- **A vector database.** Listings are structured data: filters are exact, explainable and free.
+  Embeddings would help with wishes such as "cosy" or "good for working from home", over the
+  descriptions, once there are enough of them.
+- **The checkpointer of LangGraph.** Nothing pauses in the middle of a message, so the state that
+  matters is the one between messages, and the application already saves it.
 
----
+## Changing things
 
-**Architecture Version**: 1.0.0
-**Status**: ✅ **APPROVED FOR IMPLEMENTATION**
-**Last Updated**: 2025-11-11
-**Architect**: Architecture Agent (Hive Mind)
-**Review Status**: Complete - Ready for Development Phase
+- **A provider:** a branch in `llm/providers.py` and its place in `DEFAULT_CHAIN`.
+- **A tool:** a function with a clear name and description in the module of the agent. If the rules
+  need it too, the logic goes in `app/tools`. A tool that saves something does it through the state.
+- **An agent:** its name in `state.py`, its instructions, its section in `context.py`, a module that
+  calls `make_agent`, an answer by rules in `app/offline` and at least one scenario in `app/evals`.
+  Consider first whether a tool of an existing agent is enough: each agent adds handoffs, and
+  handoffs cost calls.
+
+## Known limits
+
+- The rules read three languages and the vocabulary of rentals. What they do not recognise goes to
+  the model, or gets an honest "I did not understand" when there is none.
+- The limits per client, the locks and the rests of the models live in memory, for one process.
+- Nothing tells the listing office about a visit yet.

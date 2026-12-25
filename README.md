@@ -1,608 +1,178 @@
-# 🏠 Agentic Real Estate System with LangGraph-Swarm
+# Agentic Real Estate System
 
-## 🌟 Overview
+Three agents help people rent a home in the United States, in a single conversation. Alex searches
+listings, Emma explains one of them and Mike prepares the visit. The customer writes in Portuguese,
+English or Spanish and never has to choose who to talk to.
 
-Advanced artificial intelligence agentic system for real estate search and scheduling, implementing a **swarm architecture** using LangGraph-Swarm, where specialized agents collaborate dynamically to solve complex user queries.
+The project is designed around free model plans. A message usually costs one or two model calls,
+several providers take turns as their quotas end, and when none is available the agents keep
+working with rules. Without any key you can already search the demo catalogue, ask about a listing
+and request a visit.
 
-### ✨ Key Features
+It is built with LangGraph (the graph), PydanticAI (the agents and their tools), FastAPI, SQLite
+and React.
 
-- 🤖 **Swarm Architecture**: Agents transfer dynamically based on context
-- 🧠 **PydanticAI + LangGraph**: Combination of strong typing with advanced orchestration
-- 🔄 **Intelligent Handoffs**: Automatic transfers between specialized agents
-- 📊 **Complete Observability**: Detailed tracking with Logfire and LangSmith
-- 🌐 **Multi-API Integration**: Access to multiple real estate APIs
-- 🎯 **Production Ready**: Enterprise-grade reliability and monitoring
-- 🚀 **Real-time Dashboard**: Live system monitoring and analytics
+## Quick start
 
-## 🏛️ Architecture
+The only requirement is [uv](https://docs.astral.sh/uv/), which also installs Python.
 
-### Specialized Agents
+```bash
+git clone https://github.com/SamoraDC/AgenticRealEstateSystem.git
+cd AgenticRealEstateSystem
+uv sync
+cp .env.example .env            # optional: fill in the keys you have
+uv run python api_server.py
+```
 
-#### 🔍 **Search Agent** (PydanticAI + OpenRouter)
+Open http://localhost:8000. The compiled interface is part of the repository, so Node is only
+needed to change it. On Linux, macOS and WSL, `bash scripts/setup.sh` runs the same steps and
+installs uv if it is missing.
 
-- Interprets natural language queries
-- Executes intelligent property searches
-- Applies filters and relevance ranking
-- **Transfers to**: Property Agent (property details) | Scheduling Agent (visit requests)
+There is also a chat in the terminal, which can show how each answer was made:
 
-#### 🏠 **Property Agent** (PydanticAI + OpenRouter)
+```bash
+uv run python main.py --language pt --trace
+```
 
-- Analyzes specific property information
-- Provides detailed property insights
-- Handles property-specific questions
-- **Transfers to**: Search Agent (new search) | Scheduling Agent (visit booking)
+## Free models
 
-#### 📅 **Scheduling Agent** (PydanticAI + OpenRouter)
+Every provider below has a plan without cost. The application tries them in the order of the table
+and skips the ones without a key. A model that refuses a request rests for the time the provider
+asks, or until its daily reset, and the next one answers in the same turn.
 
-- Manages appointment scheduling via Google Calendar
-- Advanced temporal intelligence
-- Commercial hours validation
-- **Transfers to**: Search Agent (new search) | Property Agent (property details)
+| Order | Provider and key | Model | Free plan, checked in December 2026 |
+|---|---|---|---|
+| 1, 3, 4 | [Groq](https://console.groq.com/keys) | gpt-oss-120b, qwen3.8-27b, gpt-oss-20b | [10 requests a minute, 100 a day and 200 thousand tokens a day](https://console.groq.com/docs/rate-limits), for each model |
+| 2 | [Google AI Studio](https://aistudio.google.com/apikey) | gemini-3.5-flash-lite | [No cost](https://aistudio.google.com/docs/pricing). The [limits](https://aistudio.google.com/docs/rate-limits) appear only in AI Studio, for each project |
+| 5 | [Cloudflare Workers AI](https://dash.cloudflare.com) | glm-4.7-flash | [10 thousand neurons a day](https://developers.cloudflare.com/workers-ai/platform/pricing/), which means a few hundred requests |
+| 6 | [OpenRouter](https://openrouter.ai/settings/keys) | the free model available | [50 requests a day, or 1,000 after buying 10 credits once](https://openrouter.ai/docs/api-reference/limits) |
+| 7 | [NVIDIA](https://build.nvidia.com/models) | gpt-oss-120b | [Only for prototypes, research and tests](https://docs.api.nvidia.com/nim/docs/product) |
+| 8 | [Ollama](https://ollama.com/library/gemma4), on your computer | gemma4:e2b | No quota and no key |
 
-### Agent Transfer Flow (Handoffs)
+One key from Groq and one from Google are a good start. `LLM_CHAIN` replaces the order, and
+`/api/health` tells which model answers next. These plans change often, so trust the links more
+than the table.
+
+Free plans have another price. Google
+[uses their content to improve its products](https://aistudio.google.com/docs/pricing), and on
+OpenRouter [each provider has its own policy](https://openrouter.ai/docs/guides/privacy/logging),
+which you can restrict in your account. For this reason email addresses, phone and card numbers
+are removed from a message before it is stored or sent.
+
+## How it works
 
 ```mermaid
-graph LR
-    A[User] --> B[Search Agent]
-    B -.->|Property details| C[Property Agent]  
-    C -.->|Schedule visit| D[Scheduling Agent]
-    D -.->|New search| B
-    B -.->|Book visit| D
-    C -.->|Similar properties| B
+flowchart LR
+    C[Customer] --> R{Router}
+    R --> T
+    subgraph T[Agents, who can pass the message to each other]
+        direction TB
+        A[Alex searches] <--> E[Emma explains]
+        E <--> M[Mike prepares visits]
+    end
+    T <--> S[(Shared state)]
+    T --> G[Guardrails]
+    G --> D[Answer]
 ```
 
-**Agents:**
-- 👤 **User**: Sistema usuário iniciador
-- 🔍 **Search Agent**: Agente de busca de propriedades  
-- 🏠 **Property Agent**: Agente de análise de propriedades
-- 📅 **Scheduling Agent**: Agente de agendamento
+The agents never tell each other facts. They share a typed state that keeps references: the
+filters in use, the numbers of the results on screen, the chosen listing and the visit draft.
+Whoever acts next reads the facts again from the source, so a price cannot change on the way from
+one agent to another.
 
-### Technical Stack
+The router is code, not a model. A click says what the customer wants, rules recognise requests
+that leave no doubt ("I want to visit option 2"), and otherwise the current agent stays and may
+pass the message to a colleague. Each agent receives only the facts that its job needs, and code
+checks the answer before the customer sees it: amounts that nobody gave, visits announced as
+confirmed, comments on safety that US housing rules forbid.
 
-- **Core Framework**: LangGraph-Swarm for agent orchestration
-- **Agent Implementation**: PydanticAI with OpenRouter integration
-- **Observability**: Logfire + LangSmith dual tracing
-- **Memory System**: Short-term (thread-scoped) + Long-term (cross-thread)
-- **API Server**: FastAPI with real-time dashboard
-- **Error Handling**: Multi-layer fallback (Primary → Fallback → Ollama)
+The reasons behind these choices, and what was left out, are in
+[docs/architecture](docs/architecture/README.md).
 
-## 🚀 Installation and Setup
+## Listings
 
-### Prerequisites
+`DATA_MODE=mock` uses a catalogue with 223 fictitious homes in the Miami area. `DATA_MODE=real`
+uses [RentCast](https://www.rentcast.io/api), which covers the whole United States. Its free plan
+has 50 requests a month and charges for each extra one, so the application counts the requests,
+stops at `RENTCAST_MONTHLY_LIMIT` and answers narrower searches from what it already downloaded.
+More in [app/data](app/data/README.md).
 
-- Python 3.11+
-- API keys configured (see `.env.example`)
-- Windows or Linux environment
+A visit request is saved, not sent. The customer can follow or cancel it, but nothing tells the
+listing office yet. That connection is the first thing to build before real customers use this.
 
-### Installation
+## API
 
-#### Quick Setup (Recommended)
+| Request | Purpose |
+|---|---|
+| `GET /api/health` | Sources, models in use and RentCast quota |
+| `GET /api/properties/search` | Listings, with the same filters that Alex uses |
+| `GET /api/properties/{id}` | One listing |
+| `GET /api/appointments/available-slots` | Free hours of a listing on a day |
+| `POST /api/appointments` | Request a visit |
+| `GET`, `DELETE /api/appointments/{id}` | Follow or cancel a visit |
+| `POST /api/agent/session/start` | Open a conversation |
+| `POST /api/agent/chat` | Send a message |
+| `GET /api/agent/session/{id}/history` | Reopen a conversation |
+| `POST /api/agent/session/end` | Forget a conversation |
+
+The full reference is at http://localhost:8000/api/docs. The dashboard at
+http://localhost:8000/dashboard shows the path of the latest messages: who answered and why, which
+model was called, the tools, the tokens and what the guardrails corrected. It keeps no text of the
+conversations.
+
+## Tests and evaluation
 
 ```bash
-# Clone repository
-git clone <repo-url>
-cd AgenticRealEstateSystem
-
-# Run automated setup script
-chmod +x scripts/setup.sh
-./scripts/setup.sh
-
-# The script will:
-# - Install UV if not present
-# - Create virtual environment
-# - Install all dependencies
-# - Setup pre-commit hooks
-# - Verify installation
+uv run pytest                                             # no key and no network needed
+uv run ruff check . && uv run mypy app config api_server.py start_server.py main.py
+uv run python -m app.evals --rules                        # conversations answered by the rules
+uv run python -m app.evals --model groq:openai/gpt-oss-120b --only search
 ```
 
-#### Manual Installation with UV
+The tests replace the models with scripts, so they check the harness and not the intelligence of a
+model. For that there is `app.evals`: conversations in three languages judged by their outcome
+(were the filters right, was the right listing chosen, was the visit left ready), never by the
+words of the answer. Run it with your keys before you change the order of the models or the
+instructions of an agent. It waits between messages to respect the limits per minute.
+
+## Development
 
 ```bash
-# Install UV (if not already installed)
-curl -LsSf https://astral.sh/uv/install.sh | sh  # Linux/Mac
-# Or: irm https://astral.sh/uv/install.ps1 | iex  # Windows PowerShell
-
-# Install dependencies
-uv sync
-
-# Verify installation
-uv run python -c "import pydantic_ai; import langgraph_swarm; print('✓ All packages OK')"
+uv run python start_server.py                       # API, restarts when a file changes
+cd frontend && npm install && npm run dev           # interface at http://localhost:3000
+npm run build                                       # updates frontend/dist, served by the API
 ```
 
-#### Alternative: pip Installation (Not Recommended)
+The interface needs Node 20.19 or later in version 20, or 22.12 and later.
 
-```bash
-# Create virtual environment
-python -m venv .venv
-
-# Activate virtual environment
-source .venv/bin/activate  # Linux/Mac
-.venv\Scripts\activate     # Windows
-
-# Install with pip
-pip install -e .
+```text
+app/
+  agents/          instructions, tools, context and guardrails of Alex, Emma and Mike
+  orchestration/   router, graph, shared state, sessions and traces
+  llm/             free providers, their order and their rests
+  nlu/             dates, filters, intents and languages read without a model
+  offline/         answers written by rules when no model is available
+  tools/           search, visits and handoffs, used by models and by rules
+  data/            catalogue, RentCast, visits and SQLite
+  texts/           sentences and labels in three languages, shared with the interface
+  api/             routes, errors, limits and dashboard
+  evals/           scenarios and the runner
+config/            settings read from .env
+frontend/          React interface
+tests/             the same folders as app/
 ```
 
-### Environment Configuration
+## Before you publish it
 
-```bash
-# Copy environment template
-cp .env.example .env
+- The dashboard has no login. Set `DASHBOARD_ENABLED=false`.
+- The server listens only to your own computer. To publish it, put a proxy with HTTPS in front.
+- Limits per client, locks and the rests of the models live in memory. Run a single worker, or
+  move them to a shared store first.
+- Contact details of the visits are stored in `data/app.db`. Protect and back up this file.
 
-# Edit .env with your API keys
-# Required keys:
-OPENROUTER_API_KEY=sk-or-v1-your-key-here
-RENTCAST_API_KEY=your-rentcast-key
-GOOGLE_API_KEY=your-google-key
-LOGFIRE_TOKEN=your-logfire-token (optional)
-LANGSMITH_API_KEY=your-langsmith-key (optional)
-```
+`docs/archive` keeps the documents of the first version. They describe modules that no longer
+exist and are there only as history.
 
-### Core Dependencies
+## License
 
-This project uses **UV** for ultra-fast dependency management (10-100x faster than pip).
-
-```toml
-# AI Framework
-"pydantic-ai[logfire,openrouter]>=0.0.14"  # Agents with strong typing
-"langgraph>=0.2.0"                         # Graph orchestration
-"langgraph-swarm>=0.0.11"                  # Swarm orchestration
-"langgraph-checkpoint>=2.0.0"              # Memory management
-
-# Observability
-"logfire>=0.51.0"                          # Native observability
-"langsmith>=0.1.0"                         # LangGraph tracing
-"structlog>=24.1.0"                        # Structured logging
-
-# API & Integration
-"fastapi>=0.115.13"                        # Web API
-"httpx>=0.27.0"                            # HTTP client
-"openai>=1.40.0"                           # OpenAI compatibility
-```
-
-### UV Package Management
-
-```bash
-# Add new dependency
-uv add package-name
-
-# Add development dependency
-uv add --dev pytest-mock
-
-# Add with extras
-uv add "package[extra1,extra2]>=1.0.0"
-
-# Update dependencies
-uv sync --upgrade
-
-# Remove dependency
-uv remove package-name
-
-# Run Python scripts
-uv run python main.py
-
-# Run tests
-uv run pytest tests/
-```
-
-**📖 See [UV Guide](docs/UV_GUIDE.md) for comprehensive documentation**
-
-## 🎮 System Usage
-
-### Quick Start
-
-```python
-from app.orchestration.swarm_fixed import get_fixed_swarm_orchestrator
-from config.settings import get_settings
-
-# Initialize system
-settings = get_settings()
-orchestrator = get_fixed_swarm_orchestrator()
-
-# Process user query with proper configuration
-result = await orchestrator.process_message(
-    {
-        "messages": [{"role": "user", "content": "I need a 2-bedroom apartment in Miami under $3000"}],
-        "session_id": "user_session_001",
-        "context": {"data_mode": "mock"}
-    },
-    config={"configurable": {"thread_id": "session_thread_001"}}
-)
-
-print(f"Response: {result['messages'][-1]['content']}")
-```
-
-### Starting the API Server
-
-```bash
-# Development server
-python api_server.py
-
-# Production server
-uvicorn api_server:app --host 0.0.0.0 --port 8000
-
-# Access API documentation
-open http://localhost:8000/api/docs
-
-# Access real-time dashboard
-open http://localhost:8000/dashboard/
-```
-
-### Interactive Demo
-
-```bash
-# Run the main system
-python main.py
-
-# Or start with specific configuration
-python main.py --debug --data-mode=real
-```
-
-## 📊 Real-time Dashboard
-
-### Dashboard Features
-
-Access the comprehensive monitoring dashboard at: **http://localhost:8000/dashboard/**
-
-- **🚀 System Status**: Uptime, active sessions, total calls
-- **🤖 Agent Performance**: Success rates, average duration, call counts
-- **🌐 API Monitoring**: External API performance and error tracking
-- **🔄 Recent Handoffs**: Agent transition tracking with reasoning
-- **📋 System Logs**: Real-time log streaming with error filtering
-
-### Dashboard Capabilities
-
-- **Real-time Updates**: WebSocket-based live data (3-second refresh)
-- **Performance Metrics**: Detailed per-agent and per-API statistics
-- **Error Tracking**: Immediate notification of system issues
-- **Mobile Responsive**: Professional interface for all devices
-- **Auto-reconnection**: Automatic recovery from connection drops
-
-## 🔧 Advanced Configuration
-
-### Agent Customization
-
-```python
-# Custom agent configuration
-from app.orchestration.swarm_fixed import FixedSwarmOrchestrator
-
-# Create specialized orchestrator
-orchestrator = FixedSwarmOrchestrator()
-
-# Access individual PydanticAI agents
-search_agent = orchestrator.pydantic_search
-property_agent = orchestrator.pydantic_property
-scheduling_agent = orchestrator.pydantic_scheduling
-```
-
-### Observability Setup
-
-```bash
-# Logfire configuration
-export LOGFIRE_TOKEN="your_logfire_token"
-
-# LangSmith configuration  
-export LANGSMITH_API_KEY="your_langsmith_key"
-export LANGSMITH_PROJECT="agentic-real-estate"
-export LANGCHAIN_TRACING_V2="true"
-```
-
-### Memory Configuration
-
-```python
-# Configure memory systems
-from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.store.memory import InMemoryStore
-
-# Fixed memory implementation with proper thread management
-from app.orchestration.swarm_fixed import get_fixed_swarm_orchestrator
-
-# Get orchestrator with pre-configured memory
-orchestrator = get_fixed_swarm_orchestrator()
-
-# Memory is automatically handled with thread_id in config
-config = {
-    "configurable": {
-        "thread_id": "user_session_123",  # Required for memory persistence
-        "checkpoint_ns": "real_estate_chat"  # Optional namespace
-    }
-}
-```
-
-## 🔍 Use Cases and Examples
-
-### 1. Property Search with Details
-
-```
-👤 "2-bedroom apartment in downtown Miami under $2500"
-🔍 search_agent: [finds matching properties]
-👤 "Tell me more about the first one"
-🔄 Automatic: search_agent → property_agent  
-🏠 property_agent: [provides detailed property analysis]
-```
-
-### 2. Search to Scheduling Flow
-
-```
-👤 "Show me condos in Brickell with ocean view"
-🔍 search_agent: [finds properties with ocean views]
-👤 "I'd like to visit the penthouse tomorrow at 2pm"
-🔄 Automatic: search_agent → scheduling_agent
-📅 scheduling_agent: [schedules appointment and confirms]
-```
-
-### 3. Property Analysis and Comparison
-
-```
-👤 "What's the price per square foot of this property?"
-🏠 property_agent: [calculates and explains pricing]
-👤 "Show me similar properties in the area"
-🔄 Automatic: property_agent → search_agent
-🔍 search_agent: [finds comparable properties]
-```
-
-## 📈 System Monitoring and Analytics
-
-### Performance Metrics
-
-- **Agent Success Rate**: % of successful agent executions
-- **Average Response Time**: Mean duration per agent call
-- **Handoff Frequency**: Rate of agent-to-agent transfers
-- **API Health**: External API uptime and performance
-- **Error Rate**: System error frequency and types
-
-### Observability Tools
-
-#### Logfire Integration
-
-- Native PydanticAI instrumentation
-- Detailed agent execution traces
-- Real-time performance monitoring
-- Error context and debugging
-
-#### LangSmith Integration
-
-- LangGraph workflow tracing
-- Node-level performance analysis
-- State transition tracking
-- Conversation flow visualization
-
-#### Custom Dashboard
-
-- Real-time system metrics
-- Agent performance analytics
-- API call monitoring
-- Error tracking and alerting
-
-## 🧪 Development and Testing
-
-### Project Structure
-
-```
-Agentic-Real-Estate/
-├── app/                        # Main application
-│   ├── agents/                 # Individual agent implementations
-│   ├── api/                    # FastAPI routes and dashboard
-│   ├── orchestration/          # LangGraph-Swarm orchestrator
-│   ├── utils/                  # Utilities (logging, observability)
-│   └── models/                 # Pydantic models
-├── config/                     # Configuration management
-├── docs/                       # Documentation
-├── tests/                      # Test suites
-└── api_server.py              # FastAPI application entry point
-```
-
-### Running Tests
-
-```bash
-# Run all tests with UV
-uv run pytest tests/
-
-# Run specific test categories
-uv run pytest tests/agents/          # Agent tests
-uv run pytest tests/orchestration/   # Swarm tests
-uv run pytest tests/api/            # API tests
-
-# Run with coverage
-uv run pytest --cov=app tests/
-
-# Run with markers
-uv run pytest -m unit              # Unit tests only
-uv run pytest -m integration       # Integration tests only
-uv run pytest -m "not slow"        # Exclude slow tests
-```
-
-### Development Workflow
-
-```bash
-# Enable debug mode
-export DEBUG=true
-
-# Start development server with auto-reload
-uv run python api_server.py
-
-# Or use uvicorn directly
-uv run uvicorn api_server:app --reload --host 0.0.0.0 --port 8000
-
-# Monitor logs in real-time
-tail -f logs/agentic_real_estate.log
-
-# Access interactive documentation
-open http://localhost:8000/api/docs
-
-# Code quality checks
-uv run ruff check .               # Linting
-uv run black .                    # Formatting
-uv run mypy app/                  # Type checking
-
-# Update dependencies
-uv sync --upgrade                 # Update all
-uv add --upgrade package-name     # Update specific package
-```
-
-## 🚀 Production Deployment
-
-### Docker Deployment
-
-```dockerfile
-# Build production image
-docker build -t agentic-real-estate .
-
-# Run container
-docker run -d \
-  --name agentic-real-estate \
-  -p 8000:8000 \
-  -e OPENROUTER_API_KEY=your-key \
-  -e RENTCAST_API_KEY=your-key \
-  agentic-real-estate
-```
-
-### Environment Variables
-
-```bash
-# Production configuration
-export ENVIRONMENT=production
-export DEBUG=false
-export OPENROUTER_API_KEY=your-production-key
-export RENTCAST_API_KEY=your-production-key
-export LOGFIRE_TOKEN=your-logfire-token
-export LANGSMITH_API_KEY=your-langsmith-key
-
-# Database configuration (if using external DB)
-export DB_URL=postgresql://user:pass@host:5432/dbname
-export REDIS_URL=redis://host:6379/0
-```
-
-### Scaling Considerations
-
-- **Load Balancing**: Use multiple instances behind a load balancer
-- **Redis Integration**: Distributed caching and session storage
-- **Database**: PostgreSQL for persistent data storage
-- **Monitoring**: Production-grade observability with alerts
-
-## 🔧 Troubleshooting
-
-### Common Issues
-
-#### 1. Unicode Encoding Errors (Windows)
-
-**Fixed**: All emoji characters replaced with ASCII equivalents
-
-```
-Error: 'charmap' codec can't encode character
-Solution: System automatically uses ASCII logging
-```
-
-#### 2. OpenRouter API Authentication
-
-**Enhanced**: Comprehensive debugging infrastructure
-
-```bash
-# Check API key configuration
-python test_api_key.py
-
-# Enable debug logging
-export DEBUG=true
-```
-
-#### 3. Agent Handoff Issues
-
-**Monitoring**: Real-time handoff tracking in dashboard
-
-```
-Check dashboard for handoff history and routing decisions
-```
-
-### Debug Tools
-
-```bash
-# Syntax check
-python -m py_compile app/orchestration/swarm.py
-
-# API key validation
-python test_api_key.py
-
-# System health check
-curl http://localhost:8000/api/health
-
-# Dashboard metrics
-curl http://localhost:8000/dashboard/api/metrics
-```
-
-## 📚 Additional Documentation
-
-### UV Package Manager (NEW! 🚀)
-
-- [⚡ Quick Start Guide](docs/UV_QUICK_START.md) - Get started in 30 seconds
-- [📖 Complete UV Guide](docs/UV_GUIDE.md) - Comprehensive documentation
-- [📋 Migration Summary](docs/UV_MIGRATION_SUMMARY.md) - What changed and why
-
-### System Documentation
-
-- [🏗️ System Architecture](docs/LANGGRAPH_SWARM_VERIFICATION_SUMMARY.md)
-- [🔧 Complete System Improvements](docs/COMPLETE_SYSTEM_IMPROVEMENTS_SUMMARY.md)
-- [🐛 API Debugging Guide](docs/OPENROUTER_API_DEBUGGING_CHANGES.md)
-- [📊 Dashboard Usage Guide](app/api/dashboard.py)
-
-## 🤝 Contributing
-
-1. Fork the project
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-### Development Guidelines
-
-- Follow PydanticAI patterns for agent implementation
-- Use LangGraph best practices for orchestration
-- Add comprehensive tests for new features
-- Update documentation for API changes
-- Ensure observability for new components
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 🔗 Useful Links
-
-- [LangGraph Documentation](https://langchain-ai.github.io/langgraph/)
-- [PydanticAI Documentation](https://ai.pydantic.dev/)
-- [Logfire Documentation](https://logfire.pydantic.dev/)
-- [LangSmith Documentation](https://docs.smith.langchain.com/)
-- [OpenRouter API Documentation](https://openrouter.ai/docs)
-
-## 🎯 System Status
-
-✅ **Production Ready**: All core features implemented and tested  
-✅ **Tool Validation Issues Resolved**: Fixed LangGraph-Swarm implementation eliminates validation errors  
-✅ **Enhanced Response Quality**: Improved agent prompts prevent nonsensical responses  
-✅ **Comprehensive Monitoring**: Real-time dashboard and observability  
-✅ **Error Handling**: Multi-layer fallback and recovery mechanisms  
-✅ **Documentation**: Complete setup and usage documentation  
-✅ **Testing**: Comprehensive test suite and debugging tools  
-
-## 🔧 Recent Critical Fixes (Latest)
-
-### Fixed LangGraph-Swarm Implementation
-- **Issue Resolved**: Tool call validation errors causing system failures
-- **Solution**: Created `swarm_fixed.py` with simplified synchronous PydanticAI execution
-- **Benefits**: Maintains all PydanticAI advantages while ensuring stable operation
-- **Location**: `app/orchestration/swarm_fixed.py`
-
-### Enhanced Response Quality
-- **Issue Resolved**: Agents generating nonsensical responses about unrelated topics
-- **Solution**: Improved system prompts and context handling
-- **Result**: Direct, relevant answers to user questions about properties
-
-### API Server Updates
-- **Updated**: API server now uses the fixed implementation by default
-- **Import**: Changed from `swarm_hybrid` to `swarm_fixed`
-- **Stability**: Eliminates timeout errors and tool validation failures
-
----
-
-**Developed with ❤️ using PydanticAI + LangGraph-Swarm**
-
-**System Version**: 1.1.0 | **Last Updated**: July 2025  
-**Enterprise-grade AI Agent System for Real Estate Operations**
+MIT. See [LICENSE](LICENSE).
