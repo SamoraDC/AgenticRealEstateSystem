@@ -3,23 +3,53 @@
 import re
 from datetime import date, time, timedelta
 
-from .language import Language, plain
+from .language import COUNTED, Language, plain
+
+# "A segunda opção" is the second option and "quinta avenida" is a street, not Monday and Thursday.
+_ORDINAL_NOUNS = (
+    r"(?!\s+(?:opc\w+|casa|cobertura|vez|visita|rua|avenida|parte|semana|mais|melhor|"
+    r"d(?:a lista|elas|essas|estas))\b)"
+)
+
+
+def _weekday(portuguese: str, others: str) -> str:
+    return rf"(?:\b(?:{portuguese}[- ]feira|{others})\b|(?<!\ba )\b{portuguese}\b(?!-){_ORDINAL_NOUNS})"
+
 
 _WEEKDAYS = [
-    r"segunda(?:-feira| feira)?|monday|lunes",
-    r"terca(?:-feira| feira)?|tuesday|martes",
-    r"quarta(?:-feira| feira)?|wednesday|miercoles",
-    r"quinta(?:-feira| feira)?|thursday|jueves",
-    r"sexta(?:-feira| feira)?|friday|viernes",
-    r"sabado|saturday",
-    r"domingo|sunday",
+    _weekday("segunda", "monday|lunes"),
+    _weekday("terca", "tuesday|martes"),
+    _weekday("quarta", "wednesday|miercoles"),
+    _weekday("quinta", "thursday|jueves"),
+    _weekday("sexta", "friday|viernes"),
+    r"\b(?:sabado|saturday)\b",
+    r"\b(?:domingo|sunday)\b",
 ]
 
 _MONTHS = [
-    "jan|ene", "fev|feb", "mar", "abr|apr", "mai|may", "jun",
-    "jul", "ago|aug", "set|sep", "out|oct", "nov", "dez|dec|dic",
-]  # fmt: skip
-_MONTH = "|".join(f"(?P<m{i}>(?:{names})[a-z]*)" for i, names in enumerate(_MONTHS, 1))
+    "jan|january|janeiro|ene|enero",
+    "feb|february|fev|fevereiro|febrero",
+    "mar|march|marco|marzo",
+    "apr|april|abr|abril",
+    "may|mai|maio|mayo",
+    "jun|june|junho|junio",
+    "jul|july|julho|julio",
+    "aug|august|ago|agosto",
+    "sep|sept|september|set|setembro|septiembre",
+    "oct|october|out|outubro|octubre",
+    "nov|november|novembro|noviembre",
+    "dec|december|dez|dezembro|dic|diciembre",
+]
+_MONTH_NUMBER = {name: i for i, names in enumerate(_MONTHS, 1) for name in names.split("|")}
+_MONTH = "|".join(_MONTH_NUMBER)
+# "Check out 3 places" and "set 2 visits" are not October and September.
+_MONTH_FIRST = "|".join(name for name in _MONTH_NUMBER if name not in ("out", "set", "ago"))
+
+_HOURS_AFTER = r"\s*(?:[:h]|am\b|pm\b|d[ae] (?:la )?(?:manha|manana|tarde|noite|noche)\b)"
+_DAY = re.compile(
+    r"\b(?:dia\s+(\d{1,2})\b"
+    rf"|(?:el|the|on the)\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?!{COUNTED}))(?!{_HOURS_AFTER})"
+)
 
 
 def _safe_date(year: int, month: int, day: int) -> date | None:
@@ -37,13 +67,19 @@ def _next(today: date, month: int, day: int) -> date | None:
     return _safe_date(today.year + 1, month, day)
 
 
-def _month_of(match: re.Match[str]) -> int:
-    return next(i for i in range(1, 13) if match[f"m{i}"])
+def _next_day(today: date, day: int, weekday: int | None = None) -> date | None:
+    """Return the next date with this day of the month, on this weekday if one is given."""
+    for months_ahead in range(3):
+        years, month = divmod(today.month - 1 + months_ahead, 12)
+        found = _safe_date(today.year + years, month + 1, day)
+        if found and found >= today and weekday in (None, found.weekday()):
+            return found
+    return None
 
 
 def parse_date(message: str, today: date, language: Language = "en") -> date | None:
     """Return the day a message talks about. ``today`` is the local date of the property."""
-    text = plain(message)
+    text = plain(message).replace("24/7", " ")
     if match := re.search(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b", text):
         return _safe_date(*map(int, match.groups()))
     if match := re.search(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b", text):
@@ -61,47 +97,50 @@ def parse_date(message: str, today: date, language: Language = "en") -> date | N
         return today + timedelta(days=1)
     if re.search(r"\b(?:hoje|today|hoy)\b", text):
         return today
-    if match := re.search(rf"\b(\d{{1,2}})(?:st|nd|rd|th|o)?\s+(?:de |of )?(?:{_MONTH})\b", text):
-        return _next(today, _month_of(match), int(match[1]))
-    if match := re.search(rf"\b(?:{_MONTH})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\b", text):
-        return _next(today, _month_of(match), int(match[13]))
-    for number, names in enumerate(_WEEKDAYS):
-        if re.search(rf"\b(?:{names})\b", text):
-            return today + timedelta(days=(number - today.weekday() - 1) % 7 + 1)
+    if match := re.search(rf"\b(\d{{1,2}})(?:st|nd|rd|th|o)?\s+(?:de |of )?({_MONTH})\b", text):
+        return _next(today, _MONTH_NUMBER[match[2]], int(match[1]))
     if match := re.search(
-        r"\b(?:dia|el|on the|the)\s+(\d{1,2})(?:st|nd|rd|th)?\b(?!\s*[:h])", text
+        rf"\b({_MONTH_FIRST})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?!{COUNTED}|{_HOURS_AFTER})", text
     ):
-        day = int(match[1])
-        for months_ahead in range(3):
-            month = (today.month - 1 + months_ahead) % 12 + 1
-            year = today.year + (today.month - 1 + months_ahead) // 12
-            found = _safe_date(year, month, day)
-            if found and found >= today:
-                return found
+        return _next(today, _MONTH_NUMBER[match[1]], int(match[2]))
+    if match := _DAY.search(text):
+        return _next_day(today, int(match[1] or match[2]))
+    for number, name in enumerate(_WEEKDAYS):
+        if match := re.search(rf"{name}(?:,?\s+(\d{{1,2}})\b(?!{COUNTED}|{_HOURS_AFTER}))?", text):
+            next_one = today + timedelta(days=(number - today.weekday() - 1) % 7 + 1)
+            return (_next_day(today, int(match[1]), number) if match[1] else None) or next_one
     return None
+
+
+_HOUR = re.compile(
+    r"(?P<lead>\b(?:as|at|a las?|half past)\s+)?"
+    r"(?<![\d/.,:$-])\b(?P<h>\d{1,2})(?:[:h](?P<m>\d{2}))?(?![\d/])"
+    r"(?P<unit>\s*(?:h|hs|hrs|horas|o'?clock)\b)?"
+    r"(?P<half>\s+(?:e meia|y media)\b)?"
+    r"(?P<morning>\s*am\b|\s+(?:da|de la|in the)\s+(?:manha|manana|morning)\b)?"
+    r"(?P<later>\s*pm\b|\s+(?:da|de la|in the|at)\s+(?:tarde|afternoon|evening|noite|noche|night)\b)?"
+    rf"(?P<counted>{COUNTED})?"
+)
 
 
 def parse_time(message: str) -> time | None:
     """Return the time a message asks for. "At 3" means 15:00, since visits happen by day."""
     text = plain(message).replace("a.m.", "am").replace("p.m.", "pm")
-    if re.search(r"\b(?:meio[- ]dia|noon|mediodia)\b", text):
-        return time(12)
-    match = (
-        re.search(r"\b(?P<h>\d{1,2})(?::|h)(?P<m>\d{2})\s*(?P<half>am|pm)?\b", text)
-        or re.search(r"\b(?P<h>\d{1,2})(?P<m>)\s*(?P<half>am|pm)\b", text)
-        or re.search(r"\b(?P<h>\d{1,2})(?P<m>)(?P<half>)\s*(?:h|hs|hrs|horas|o'?clock)\b", text)
-        or re.search(r"\b(?:as|at|a las?)\s+(?P<h>\d{1,2})(?P<m>)(?P<half>)\b(?!\s*/)", text)
-    )
-    if not match:
-        return None
-    hour, minute = int(match["h"]), int(match["m"] or 0)
-    if match["half"] == "pm" and hour < 12:
-        hour += 12
-    elif match["half"] == "am" and hour == 12:
-        hour = 0
-    elif not match["half"] and 1 <= hour <= 7:
-        hour += 12
-    return time(hour, minute) if hour < 24 and minute < 60 else None
+    if match := re.search(r"\b(?:meio[- ]dia|noon|mediodia)\b(\s+(?:e meia|y media)\b)?", text):
+        return time(12, 30 if match[1] else 0)
+    for match in _HOUR.finditer(text):
+        half = match["half"] or "half" in (match["lead"] or "")
+        certain = match["m"] or match["unit"] or half or match["morning"] or match["later"]
+        if not certain and (not match["lead"] or match["counted"]):
+            continue
+        hour, minute = int(match["h"]), 30 if half else int(match["m"] or 0)
+        if match["morning"]:
+            hour = 0 if hour == 12 else hour
+        elif hour < 12 and (match["later"] or 1 <= hour <= 7):
+            hour += 12
+        if hour < 24 and minute < 60:
+            return time(hour, minute)
+    return None
 
 
 def parse_period(message: str) -> tuple[time, time] | None:

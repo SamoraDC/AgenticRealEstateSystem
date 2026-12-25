@@ -23,30 +23,57 @@ _AT_LEAST = r"(?:a partir de|acima de|mais (?:de|que)|no minimo|minimo(?: de)?|p
 
 _ROOM = r"(?:bed(?:room)?s?|br|bd|quartos?|dormitorios?|suites?|habitaci(?:on|ones)|recamaras?|cuartos?)\b"
 _BATH = r"(?:bath(?:room)?s?|ba|banheiros?|banos?)\b"
-_COUNT = rf"(?P<count>\d+|{'|'.join(_NUMBERS)})[\s-]*(?P<more>\+|ou mais|or more|o mas)?"
+_NUMBER = rf"\d{{1,2}}|{'|'.join(_NUMBERS)}"
+_COUNT = rf"(?P<count>{_NUMBER})[\s-]*(?P<more>\+|ou mais|or more|o mas)?"
+_RANGE = rf"\b({_NUMBER})\s*(?:-|a|ou|or|o|to|e|and|y)\s*({_NUMBER})[\s-]*"
 
 _TYPES = [
     (r"studios?|kitnets?|kitinetes?|estudios?", "Studio"),
     (r"penthouses?|coberturas?|aticos?", "Penthouse"),
     (r"lofts?", "Loft"),
     (r"townhouses?|sobrados?", "Townhouse"),
-    (r"condos?|condominios?", "Condo"),
-    (r"houses?|casas?|chalets?", "House"),
-    (r"apartments?|apartamentos?|aptos?|apts?|flats?|pisos?|departamentos?", "Apartment"),
+    (r"condos?|condominiums?|un condominio|condominios", "Condo"),  # pt "condomínio" is a fee
+    (r"houses?|casas?(?! dos? \d)|chalets?", "House"),
+    (r"apartments?|apartamentos?|aptos?|apts?|flats?|pisos? en|departamentos?", "Apartment"),
 ]
 
 AMENITY_WORDS = [
     (r"piscina|pool", "pool"),
     (r"academia|gym|gimnasio", "gym"),
     (r"garagem|garage|garaje|parking|vagas?|estacionamen?i?ento|cochera", "parking"),
-    (r"vista (?:para|pro|do|al|a) (?:o )?mar|ocean ?view|sea view|frente (?:ao|al) mar", "ocean_view"),
+    (r"vista (?:(?:para|pro|do|al|a) )?(?:o )?mar|ocean ?view|sea view|frente (?:(?:ao|al) )?mar", "ocean_view"),
     (r"lavanderia|laundry", "laundry"),
     (r"porteiro|portaria|doorman|portero", "doorman"),
-    (r"spa", "spa"),
+    (r"(?<!pet )spa(?! para)", "spa"),
+    (r"pet spa|spa para (?:pets|mascotas)", "pet_spa"),
+    (r"ar[- ]condicionado|air[- ]condition\w*|a/c|aire acondicionado", "a/c"),
+    (r"acesso (?:direto )?a praia|beach access|beachfront|acceso (?:directo )?a la playa", "beach_access"),
+    (r"concierge|conserjeria|conserje", "concierge"),
+    (r"manobrista|valet", "valet"),
+    (r"playground|parquinho|parque infantil", "children_playground"),
+    (r"rooftop|azotea", "rooftop"),
+    (r"smart home|automacao|domotica", "smart_home"),
+    (r"storage|trastero|(?:tem|com)(?: um)? deposito", "storage_unit"),
+    (r"adega|wine cellar|(?:cava|bodega) de vinos", "wine_cellar"),
+    (r"coworking|business center|centro de negocios", "business_center"),
+    (r"(?:private|boat) dock|muelle|pier", "private_dock"),
     (r"churrasqueira|bbq|barbacoa|parrilla", "bbq_area"),
     (r"quadra de tenis|tennis|cancha de tenis", "tennis_court"),
     (r"carregador|ev charg\w*|carro eletrico|cargador", "ev_charging"),
 ]  # fmt: skip
+
+_SIZE = (
+    r"(?P<size>\d{1,3}(?:[.,]\d{3})+|\d+)\s*"
+    r"(?:(?P<metres>m2|mts2|metros (?:quadrados|cuadrados))|sq|pes quadrados|pies cuadrados)"
+)
+_FEET_IN_A_METRE = 10.7639
+
+# "I don't need parking" and "sem academia" name things the customer does not ask for.
+_DENIED = re.compile(
+    r"(?:\b(?:nao(?: quero)?|nem|sem|not|without|sin|don'?t(?: want)?|doesn'?t|menos|except|exceto|excepto|"
+    r"no (?:quiero|necesito|tengo|hace falta|importa))\b"
+    r"(?:(?!\b(?:mas|but|pero|com|with|con|quero|want|quiero)\b)[^,.;])*|\bno )$"
+)
 
 _WIDE = r"greater miami|miami area|south florida|sul da florida|regiao de miami|grande miami|sur de florida|gran miami|area de miami"
 
@@ -71,17 +98,30 @@ _NOT_A_PLACE = re.compile(
 )
 
 
-def _amount(match: re.Match[str]) -> int | None:
+def _asked(text: str, words: str) -> bool:
+    """Tell whether the message asks for one of the words, and does not reject it."""
+    found = re.finditer(rf"\b(?:{words})\b", text)
+    return any(not _DENIED.search(text[: match.start()]) for match in found)
+
+
+def _amount(match: re.Match[str], *, alone: bool = False) -> int | None:
     value = _value(match["num"], match["mult"])
-    # A bare small number is a count of something, not a rent.
-    return round(value) if match["cur"] or value >= 300 else None
+    if match["cur"] or match["mult"]:
+        return round(value)
+    # Without a sign, a small number counts something and 2027 is a year. Without any word before
+    # it, 33131 is a zip code.
+    if value < 300 or re.fullmatch(r"20[2-4]\d", match["num"]):
+        return None
+    return None if alone and re.fullmatch(r"\d{5}", match["num"]) else round(value)
 
 
 def _price(text: str) -> dict[str, int]:
     money = _MONEY + _NOT_MONEY
     second = re.sub(r"\?P<(\w+)>", r"?P<\g<1>2>", money)
     if two := re.search(
-        rf"(?:entre|between|from|de)\s+{_MONEY}\s*(?:e|and|y|a|to|ate|hasta|-)\s+{second}", text
+        rf"(?:\b(?:entre|between|from|de)\s+|(?=(?:us)?\$)){_MONEY}"
+        rf"\s*(?:e|and|y|a|to|ate|hasta|-)\s*{second}",
+        text,
     ):
         # In "entre 2 e 3 mil" the multiplier belongs to both numbers.
         low = _value(two["num"], two["mult"] or (two["mult2"] if len(two["num"]) < 3 else None))
@@ -95,18 +135,37 @@ def _price(text: str) -> dict[str, int]:
             found[name] = value
     if not found:
         for match in re.finditer(rf"(?<![\w.,#]){money}", text):
-            if (value := _amount(match)) is not None:
+            if (value := _amount(match, alone=True)) is not None:
                 return {"max_price": value}
     return found
 
 
-def _count(text: str, unit: str) -> tuple[int, bool] | None:
-    match = re.search(rf"(?:\b(?P<least>{_AT_LEAST})\s*)?\b{_COUNT}\s*{unit}", text)
+def _number(text: str) -> int:
+    return int(text) if text.isdigit() else _NUMBERS[text]
+
+
+def _count(text: str, unit: str) -> tuple[int | None, int | None]:
+    """Return the limits of "2 bedrooms", "3+ bedrooms", "2 or 3 bedrooms" or "up to 2"."""
+    if between := re.search(rf"{_RANGE}{unit}", text):
+        low, high = sorted((_number(between[1]), _number(between[2])))
+        return low, high
+    limit = rf"(?:\b(?:(?P<least>{_AT_LEAST})|(?P<most>{_AT_MOST}))\s*)?"
+    match = re.search(rf"{limit}\b{_COUNT}\s*{unit}", text)
     if not match:
-        return None
-    raw = match["count"]
-    value = int(raw) if raw.isdigit() else _NUMBERS[raw]
-    return value, bool(match["least"] or match["more"])
+        return None, None
+    value = _number(match["count"])
+    if match["most"]:
+        return None, value
+    return value, None if match["least"] or match["more"] else value
+
+
+def _size(text: str) -> dict[str, int]:
+    """Return the size limits in square feet. A size without a limit is a question, not a filter."""
+    for prefix, name in ((_AT_MOST, "max_square_footage"), (_AT_LEAST, "min_square_footage")):
+        if match := re.search(rf"\b{prefix}\s*{_SIZE}", text):
+            feet = _value(match["size"], None) * (_FEET_IN_A_METRE if match["metres"] else 1)
+            return {name: int(feet)}
+    return {}
 
 
 def _places(text: str) -> str | None:
@@ -117,9 +176,9 @@ def _places(text: str) -> str | None:
     names["downtown"] = "Downtown Miami"
     found = []
     for name in sorted(names, key=len, reverse=True):
-        text, hits = re.subn(rf"\b{name}\b", " ", text)
-        if hits:
+        if _asked(text, name):
             found.append(names[name])
+        text = re.sub(rf"\b{name}\b", " ", text)
     return ", ".join(found) or None
 
 
@@ -136,22 +195,19 @@ def parse_search(message: str) -> dict[str, Any]:
     found: dict[str, Any] = dict(_price(text))
     if place := _places(text) or _elsewhere(message):
         found["city"] = place
-    if rooms := _count(text, _ROOM):
-        value, at_least = rooms
-        found["min_bedrooms"] = value
-        if not at_least:
-            found["max_bedrooms"] = value
-    if baths := _count(text, _BATH):
-        found["min_bathrooms"] = baths[0]
+    low, high = (1, 1) if re.search(r"\bquarto e sala\b", text) else _count(text, _ROOM)
+    baths, _ = _count(text, _BATH)
+    limits = {"min_bedrooms": low, "max_bedrooms": high, "min_bathrooms": baths}
+    found |= {name: value for name, value in limits.items() if value is not None}
+    found |= _size(text)
     for pattern, kind in _TYPES:
-        if re.search(rf"\b(?:{pattern})\b", text):
+        if _asked(text, pattern):
             found["property_type"] = kind
             break
-    amenities = [name for pattern, name in AMENITY_WORDS if re.search(rf"\b(?:{pattern})\b", text)]
-    if amenities:
+    if amenities := [name for pattern, name in AMENITY_WORDS if _asked(text, pattern)]:
         found["amenities"] = amenities
-    if re.search(r"\b(?:cachorros?|cao|caes|dogs?|perros?|pets?|mascotas?|animais)\b", text):
+    if _asked(text, "cachorros?|cao|caes|dogs?|perros?|pets?|mascotas?|animais"):
         found["pets"] = "dog"
-    elif re.search(r"\b(?:gatos?|cats?)\b", text):
+    elif _asked(text, "gatos?|cats?"):
         found["pets"] = "cat"
     return found

@@ -25,6 +25,20 @@ CLEAR = [
     ("tell me about the first one", "listing"),
     ("me interesó el segundo", "listing"),
     ("#3", "listing"),
+    ("quero ver casas em Doral", "search"),
+    ("tem outras opções com piscina?", "search"),
+    ("tem apartamento com varanda em Brickell?", "search"),
+    ("show me the houses in Pinecrest", "search"),
+    ("casa 2 tem piscina?", "listing"),
+    ("quero visitar a segunda", "visit"),
+    ("I want to change my visit to monday", "visit"),
+    ("tem outro parecido?", "search"),
+    ("algo parecido em Doral", "search"),
+    ("quero ver outros imóveis", "search"),
+    ("show me other listings", "search"),
+    ("anything similar?", "search"),
+    ("is there another place like this?", "search"),
+    ("¿hay algo similar?", "search"),
 ]
 
 UNCLEAR = [
@@ -50,6 +64,36 @@ UNCLEAR = [
     "my first apartment was tiny",
     "não quero visitar ainda, só tirar dúvidas",
     "I don't want to schedule a visit yet",
+    # A number that counts something is not the number of a result
+    "apartamento 2 quartos até 3000",
+    "casa 3 dormitórios em Coral Gables",
+    "apartment 2 bedrooms under 3000",
+    "house 3 bed 2 bath",
+    "casa 2 andares com quintal",
+    "casa 10 minutos da praia",
+    # The first floor and the first month are not the first listing
+    "é no primeiro andar?",
+    "é do segundo andar?",
+    "está en la primera planta?",
+    "¿es el primer piso?",
+    "o primeiro mês é grátis?",
+    "posso pagar no primeiro dia do mês?",
+    "o segundo quarto é grande?",
+    # A question about one home is not a search for others
+    "tem lavanderia no apartamento ou no prédio?",
+    "tem piscina no apartamento com varanda?",
+    "tem ar-condicionado na casa em todos os quartos?",
+    "I need to know if the apartment comes with parking",
+    "I want to rent this apartment for 6 months",
+    "quero alugar esse apartamento por 6 meses",
+    "quiero saber si la casa viene con muebles",
+    "quero conhecer melhor o bairro",
+    # A comparison is about the listing on screen
+    "é mais caro que outros imóveis?",
+    "compare com outros imóveis",
+    "is it more expensive than other listings?",
+    "¿es más caro que otros inmuebles?",
+    "o preço é parecido com o dos vizinhos?",
 ]
 
 
@@ -74,6 +118,14 @@ def test_stays_silent_when_in_doubt(message: str) -> None:
         ("tem 2 quartos?", None),
         ("na segunda às 10h", None),
         ("quarto andar", None),
+        ("quero visitar a segunda opção", 2),
+        ("quero visitar a segunda às 10h", 2),
+        ("me fale sobre a segunda", 2),
+        ("segunda-feira", None),
+        ("el primer apartamento", 1),
+        ("o primeiro tem garagem?", 1),
+        ("opção 2 amanhã às 10h", 2),
+        ("casa nº 3", 3),
     ],
 )
 def test_reads_result_numbers(message: str, number: int | None) -> None:

@@ -80,7 +80,6 @@ _WORDS: dict[Language, frozenset[str]] = {
             "dela",
             "outro",
             "outra",
-            "as",
             "aceita",
             "animais",
             "fica",
@@ -221,6 +220,21 @@ _WORDS: dict[Language, frozenset[str]] = {
 }
 
 
+# What a number may be counting. "Apartment 2 bedrooms" is not listing 2, "the 2 houses" is not the
+# 2nd of the month and "as 3 opções" is not three o'clock. Written without accents.
+COUNTED = (
+    r"[\s-]*(?:\+|ou mais|or more|o mas)?[\s-]*"
+    r"(?:quartos?|dorm\w*|suites?|habitaci\w+|recamaras?|cuartos?|ambientes?|bed\w*|br|bd|bath\w*|ba|"
+    r"banheiros?|banos?|vagas?|carros?|cars?|andar(?:es)?|pisos?|plantas?|pavimentos?|floors?|"
+    r"stor(?:y|ies)|minut\w*|min|km|quilometros?|miles?|milhas?|millas?|metros?|m2|sq|pes|pies|ft|"
+    r"mil|k|pessoas?|people|persons?|personas?|guests?|anos?|years?|mes(?:es)?|months?|dias?|days?|"
+    r"semanas?|weeks?|opc\w+|options?|casas?|houses?|homes?|apartamentos?|aptos?|apartments?|ones?|"
+    r"departamentos?|imove(?:l|is)|inmuebles?|listings?|places?|units?|visitas?|visits?|tours?|"
+    r"primeir[oa]s|primer[oa]s|ultim[oa]s|outr[oa]s|otr[oa]s|others?|"
+    r"cachorros?|gatos?|dogs?|cats?|pets?|perros?)\b"
+)
+
+
 def plain(text: str) -> str:
     """Lowercase, without accents and with single spaces."""
     without_accents = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
@@ -250,5 +264,9 @@ def follow_language(text: str, current: Language) -> Language:
     if found is None or found == current:
         return current
     scores, words = _scores(text)
-    clear = scores[found] >= 2 or (scores[current] == 0 and scores[found] >= 0.4 * words)
+    if scores[found] >= 2:
+        return found
+    # In a short message one word is enough, unless it is only part of a name such as Las Olas.
+    strong, _ = _scores(re.sub(r"\b(?:el|los|las|del)\b", " ", text, flags=re.IGNORECASE))
+    clear = scores[current] == 0 and strong[found] >= 0.4 * words
     return found if clear else current
