@@ -1,217 +1,86 @@
-import axios, { AxiosInstance, AxiosResponse } from 'axios';
-import {
-  Property,
-  SearchFilters,
-  ApiResponse,
-  ApiMode,
-} from '@/types/property';
-import {
-  AppointmentRequest,
-  Appointment,
-  TimeSlot,
-} from '@/types/appointment';
+import type { Action, AgentMode, ChatReply, History } from '@/types/agent';
+import type { Appointment, AppointmentRequest, DaySlots } from '@/types/appointment';
+import type { ApiMode, Health, Property, PropertyPage } from '@/types/property';
+import type { Language } from '@/i18n';
 
-class ApiService {
-  private api: AxiosInstance;
-  private mode: ApiMode = 'mock';
+/** A failure with a code that the interface knows how to translate. */
+export class ApiError extends Error {
+  readonly code: string;
 
-  constructor() {
-    this.api = axios.create({
-      baseURL: '/api',
-      timeout: 10000,
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    });
-
-    // Interceptor para requests
-    this.api.interceptors.request.use(
-      (config) => {
-        // Adicionar modo na query string
-        if (config.params) {
-          config.params.mode = this.mode;
-        } else {
-          config.params = { mode: this.mode };
-        }
-        
-        console.log(`🚀 API Request [${this.mode.toUpperCase()}]:`, {
-          method: config.method?.toUpperCase(),
-          url: config.url,
-          params: config.params,
-        });
-        
-        return config;
-      },
-      (error) => {
-        console.error('❌ Request Error:', error);
-        return Promise.reject(error);
-      }
-    );
-
-    // Interceptor para responses
-    this.api.interceptors.response.use(
-      (response: AxiosResponse) => {
-        console.log(`✅ API Response [${this.mode.toUpperCase()}]:`, {
-          status: response.status,
-          data: response.data,
-          dataLength: Array.isArray(response.data?.data) ? response.data.data.length : 'Not array',
-        });
-        return response;
-      },
-      (error) => {
-        console.error(`❌ API Error [${this.mode.toUpperCase()}]:`, {
-          status: error.response?.status,
-          message: error.response?.data?.message || error.message,
-          url: error.config?.url,
-        });
-        return Promise.reject(error);
-      }
-    );
-  }
-
-  // Configurar modo da API
-  setMode(mode: ApiMode): void {
-    this.mode = mode;
-    console.log(`🔄 API Mode changed to: ${mode.toUpperCase()}`);
-  }
-
-  getMode(): ApiMode {
-    return this.mode;
-  }
-
-  // Buscar propriedades
-  async searchProperties(filters: SearchFilters = {}): Promise<Property[]> {
-    try {
-      console.log(`🔍 [API SERVICE] Starting search with filters:`, filters);
-      
-      const response = await this.api.get<ApiResponse<Property[]>>('/properties/search', {
-        params: filters,
-      });
-
-      console.log(`📋 [API SERVICE] Raw response:`, {
-        success: response.data.success,
-        dataType: typeof response.data.data,
-        dataLength: Array.isArray(response.data.data) ? response.data.data.length : 'Not array',
-        firstProperty: Array.isArray(response.data.data) && response.data.data.length > 0 ? response.data.data[0] : 'No properties'
-      });
-
-      if (!response.data.success) {
-        console.error(`❌ [API SERVICE] API returned error:`, response.data.error);
-        throw new Error(response.data.error || 'Error searching properties');
-      }
-
-      const properties = response.data.data;
-      console.log(`✅ [API SERVICE] Returning ${properties.length} properties to component`);
-      
-      return properties;
-    } catch (error) {
-      console.error('❌ [API SERVICE] Error searching properties:', error);
-      throw error;
-    }
-  }
-
-  // Obter propriedade por ID
-  async getPropertyById(id: string): Promise<Property> {
-    try {
-      const response = await this.api.get<ApiResponse<Property>>(`/properties/${id}`);
-
-      if (!response.data.success) {
-        throw new Error(response.data.error || 'Propriedade não encontrada');
-      }
-
-      return response.data.data;
-    } catch (error) {
-      console.error('Erro ao buscar propriedade:', error);
-      throw error;
-    }
-  }
-
-  // Agendar visita
-  async scheduleAppointment(appointment: AppointmentRequest): Promise<Appointment> {
-    try {
-      const response = await this.api.post<ApiResponse<Appointment>>('/appointments', appointment);
-
-      if (!response.data.success) {
-        throw new Error(response.data.error || 'Erro ao agendar visita');
-      }
-
-      return response.data.data;
-    } catch (error) {
-      console.error('Erro ao agendar visita:', error);
-      throw error;
-    }
-  }
-
-  // Obter horários disponíveis
-  async getAvailableTimeSlots(propertyId: string, date: string): Promise<TimeSlot[]> {
-    try {
-      const response = await this.api.get<ApiResponse<TimeSlot[]>>('/appointments/available-slots', {
-        params: { propertyId, date },
-      });
-
-      if (!response.data.success) {
-        throw new Error(response.data.error || 'Erro ao buscar horários');
-      }
-
-      return response.data.data;
-    } catch (error) {
-      console.error('Erro ao buscar horários:', error);
-      throw error;
-    }
-  }
-
-  // Obter agendamentos do usuário
-  async getUserAppointments(email: string): Promise<Appointment[]> {
-    try {
-      const response = await this.api.get<ApiResponse<Appointment[]>>('/appointments/user', {
-        params: { email },
-      });
-
-      if (!response.data.success) {
-        throw new Error(response.data.error || 'Erro ao buscar agendamentos');
-      }
-
-      return response.data.data;
-    } catch (error) {
-      console.error('Erro ao buscar agendamentos:', error);
-      throw error;
-    }
-  }
-
-  // Cancelar agendamento
-  async cancelAppointment(appointmentId: string): Promise<void> {
-    try {
-      const response = await this.api.delete<ApiResponse<void>>(`/appointments/${appointmentId}`);
-
-      if (!response.data.success) {
-        throw new Error(response.data.error || 'Erro ao cancelar agendamento');
-      }
-    } catch (error) {
-      console.error('Erro ao cancelar agendamento:', error);
-      throw error;
-    }
-  }
-
-  // Health check
-  async healthCheck(): Promise<{ status: string; mode: ApiMode; timestamp: string }> {
-    try {
-      const response = await this.api.get<ApiResponse<{ status: string; mode: ApiMode; timestamp: string }>>('/health');
-      
-      if (!response.data.success) {
-        throw new Error(response.data.error || 'Health check failed');
-      }
-
-      return response.data.data;
-    } catch (error) {
-      console.error('Health check failed:', error);
-      throw error;
-    }
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
   }
 }
 
-// Instância singleton
-export const apiService = new ApiService();
+export function codeOf(error: unknown): string {
+  return error instanceof ApiError ? error.code : 'internal';
+}
 
-// Exports nomeados para facilitar testes
-export { ApiService };
-export default apiService; 
+type Query = Record<string, string | number | string[] | undefined>;
+
+interface Options {
+  query?: Query;
+  body?: unknown;
+  signal?: AbortSignal;
+}
+
+const SLOWEST_ANSWER_MS = 90_000;
+
+async function request<T>(method: string, path: string, options: Options = {}): Promise<T> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(options.query ?? {})) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item !== undefined && item !== '') query.append(key, String(item));
+    }
+  }
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}?${query}`, {
+      method,
+      headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      signal: options.signal ?? AbortSignal.timeout(SLOWEST_ANSWER_MS),
+    });
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    throw new ApiError('network', 'The server did not answer.');
+  }
+  const answer = await response.json().catch(() => null);
+  if (!answer) throw new ApiError('network', response.statusText);
+  if (!answer.success) throw new ApiError(answer.code ?? 'internal', answer.error ?? '');
+  return answer.data;
+}
+
+const id = encodeURIComponent;
+
+export const api = {
+  health: (signal?: AbortSignal) => request<Health>('GET', '/health', { signal }),
+
+  search: (mode: ApiMode, query: Query, signal?: AbortSignal) =>
+    request<PropertyPage>('GET', '/properties/search', { query: { ...query, mode }, signal }),
+  property: (mode: ApiMode, propertyId: string, signal?: AbortSignal) =>
+    request<Property>('GET', `/properties/${id(propertyId)}`, { query: { mode }, signal }),
+
+  slots: (mode: ApiMode, propertyId: string, date: string, signal?: AbortSignal) =>
+    request<DaySlots>('GET', '/appointments/available-slots', {
+      query: { mode, propertyId, date },
+      signal,
+    }),
+  requestVisit: (mode: ApiMode, body: AppointmentRequest) =>
+    request<Appointment>('POST', '/appointments', { query: { mode }, body }),
+  visit: (visitId: string, signal?: AbortSignal) =>
+    request<Appointment>('GET', `/appointments/${id(visitId)}`, { signal }),
+  cancelVisit: (visitId: string) => request<Appointment>('DELETE', `/appointments/${id(visitId)}`),
+
+  startChat: (
+    mode: ApiMode,
+    body: { agentMode: AgentMode; propertyId?: string; language: Language },
+  ) => request<ChatReply>('POST', '/agent/session/start', { query: { mode }, body }),
+  sendMessage: (body: { sessionId: string; message: string; action?: Action }) =>
+    request<ChatReply>('POST', '/agent/chat', { body }),
+  history: (sessionId: string) =>
+    request<History>('GET', `/agent/session/${id(sessionId)}/history`),
+  endChat: (sessionId: string) =>
+    request<null>('POST', '/agent/session/end', { body: { sessionId } }),
+};

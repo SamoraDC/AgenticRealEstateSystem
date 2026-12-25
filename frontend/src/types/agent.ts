@@ -1,76 +1,50 @@
-export interface ChatMessage {
-  id: string;
-  role?: 'user' | 'assistant' | 'system';
-  sender?: 'user' | 'agent' | 'system';
+import type { Property } from './property';
+
+export type AgentName = 'search_agent' | 'property_agent' | 'scheduling_agent';
+export type AgentMode = 'general' | 'details' | 'schedule';
+
+/** A click says exactly what the customer wants, so the router does not have to guess. */
+export interface Action {
+  type: 'search' | 'listing' | 'visit';
+  propertyId?: string;
+}
+
+export interface AgentMessage {
+  role: 'user' | 'assistant';
   content: string;
-  timestamp: Date;
-  property_id?: string;
-  agent_name?: string;
-  confidence?: number;
-  suggested_actions?: string[];
+  agent: AgentName | null;
 }
 
-export interface AgentSession {
-  session_id: string;
-  user_id?: string;
-  property_id?: string;
-  current_agent: 'search_agent' | 'property_agent' | 'scheduling_agent';
-  status: 'active' | 'completed' | 'error';
-  created_at: Date;
-  updated_at: Date;
+export interface Handoff {
+  source: string;
+  target: string;
 }
 
-export interface AgentResponse {
-  success: boolean;
-  message: string;
-  agent_name: string;
-  session_id: string;
-  current_agent: string;
-  data?: any;
-  suggested_actions?: string[];
-  confidence?: number;
-  timestamp: Date;
+export interface ResultCard {
+  number: number;
+  listing: Property;
 }
 
-export interface AgentStreamChunk {
-  chunk_id: string;
-  session_id: string;
-  agent: string;
-  content: string;
-  is_final: boolean;
-  timestamp: Date;
+export interface VisitDraft {
+  propertyId: string;
+  day: string;
+  at: string;
 }
 
-export interface PropertyChatContext {
-  property: any; // Property type from property.ts
-  mode: 'details' | 'schedule' | 'general';
-  user_preferences?: {
-    name?: string;
-    email?: string;
-    phone?: string;
-    budget?: number;
-    preferences?: string[];
-    language?: 'en' | 'pt' | 'es';
-    communication_style?: 'professional' | 'friendly' | 'expert';
-  };
+export interface ChatReply {
+  sessionId: string;
+  message: AgentMessage;
+  agentName: string;
+  handoffs: Handoff[];
+  results: ResultCard[];
+  totalFound: number;
+  selected: Property | null;
+  visitDraft: VisitDraft | null;
+  suggestions: string[];
+  answeredBy: 'model' | 'rules';
 }
 
-export type AgentMode = 'mock' | 'real' | 'api';
-
-export interface AgentCapabilities {
-  can_search_properties: boolean;
-  can_analyze_properties: boolean;
-  can_schedule_visits: boolean;
-  can_answer_questions: boolean;
-  can_compare_properties: boolean;
-  can_provide_market_insights: boolean;
+export interface History {
+  messages: AgentMessage[];
+  current: ChatReply;
 }
-
-export interface AgentConfig {
-  mode: AgentMode;
-  api_base_url: string;
-  websocket_url?: string;
-  enable_streaming: boolean;
-  agent_personality: 'professional' | 'friendly' | 'expert';
-  language: 'en' | 'pt' | 'es';
-} 

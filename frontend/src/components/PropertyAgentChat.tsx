@@ -1,327 +1,299 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { MessageCircle, Send, Home, Loader2, Bot, X } from 'lucide-react';
-import { agentService } from '@/services/agentService';
+import { ArrowRight, Loader2, MessageCircle, RotateCcw, Send, X } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Link } from 'react-router';
+import { Problem } from '@/components/Feedback';
+import { Rent } from '@/components/PropertyCard';
+import VisitForm from '@/components/VisitForm';
 import { useApp } from '@/context/AppContext';
-import {
-  ChatMessage,
-  AgentResponse,
-  AgentSession,
-  PropertyChatContext,
-} from '@/types/agent';
+import { useChat, type Line } from '@/context/ChatContext';
+import type { ResultCard } from '@/types/agent';
+import { summary } from '@/utils/format';
 
-interface PropertyAgentChatProps {
-  property?: any;
-  initialMode?: 'details' | 'schedule';
+export default function PropertyAgentChat() {
+  const { t } = useApp();
+  const { isOpen, open } = useChat();
+  if (isOpen) return <Panel />;
+  return (
+    <button
+      type="button"
+      onClick={open}
+      className="btn-primary fixed bottom-6 right-6 z-40 rounded-full p-4 shadow-strong sm:px-5 sm:py-3"
+    >
+      <MessageCircle className="h-5 w-5" aria-hidden />
+      <span className="sr-only sm:not-sr-only">{t.chat.open}</span>
+    </button>
+  );
 }
 
-const PropertyAgentChat: React.FC<PropertyAgentChatProps> = ({
-  property: propProperty,
-  initialMode = 'details',
-}) => {
-  const { state, appMode, openChat, closeChat } = useApp();
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [inputValue, setInputValue] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [session, setSession] = useState<AgentSession | null>(null);
-  const [lastPropertyId, setLastPropertyId] = useState<string | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+function Panel() {
+  const { t } = useApp();
+  const chat = useChat();
+  const { current, lines, busy, failure } = chat;
+  const agent = current?.agentName ?? 'Alex';
+  const log = useRef<HTMLDivElement>(null);
 
-  // Use global state for chat control
-  const isOpen = state.chatOpen;
-  const property = state.chatProperty || propProperty;
-  const mode = state.chatMode || initialMode;
+  // The form opens by itself when an agent prepares a visit, and also by hand
+  const [formOpen, setFormOpen] = useState(false);
+  const draft = current?.visitDraft ?? null;
+  const listing = agent === 'Mike' ? current?.selected : null;
+  useEffect(() => setFormOpen(Boolean(draft)), [draft]);
 
-  console.log('🔍 PropertyAgentChat render:', { isOpen, hasProperty: !!property, mode });
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
+  // Show the last line from its beginning, without moving the page behind the panel
   useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
+    const last = log.current?.querySelector<HTMLElement>('[data-line]:last-of-type');
+    if (log.current && last) log.current.scrollTop = last.offsetTop - log.current.offsetTop - 16;
+  }, [lines, busy, failure, formOpen]);
 
-  // Detectar mudança de propriedade e resetar chat
-  useEffect(() => {
-    const currentPropertyId = property?.id?.toString() || property?.formattedAddress || null;
-    
-    if (isOpen && currentPropertyId && currentPropertyId !== lastPropertyId) {
-      console.log('🔄 Property changed! Resetting chat...');
-      console.log('   Previous property:', lastPropertyId);
-      console.log('   New property:', currentPropertyId);
-      
-      // Limpar estado anterior
-      setMessages([]);
-      setSession(null);
-      setIsLoading(false);
-      setInputValue('');
-      
-      // Encerrar sessão anterior se existir
-      if (session?.session_id) {
-        agentService.endSession(session.session_id).catch(err => {
-          console.warn('⚠️ Failed to end previous session:', err);
-        });
-      }
-      
-      // Atualizar propriedade atual
-      setLastPropertyId(currentPropertyId);
-      
-      // 🔥 SINCRONIZAR agentService com AppContext
-      console.log(`🔄 Synchronizing agentService mode with AppContext: ${appMode}`);
-      agentService.setMode(appMode);
-      
-      // Inicializar nova sessão
-      initializeChat();
-    } else if (isOpen && !session && !isLoading) {
-      console.log('🔄 Chat opened without property change, initializing...');
-      
-      // 🔥 SINCRONIZAR agentService com AppContext
-      console.log(`🔄 Synchronizing agentService mode with AppContext: ${appMode}`);
-      agentService.setMode(appMode);
-      
-      initializeChat();
-    }
-  }, [isOpen, property, appMode]);
-
-  const initializeChat = async () => {
-    try {
-      console.log(`🚀 Initializing chat in ${appMode} mode`);
-      console.log('📍 Property:', property?.formattedAddress || 'No property');
-      console.log('🎯 Mode:', mode);
-      
-      agentService.setMode(appMode);
-      setIsLoading(true);
-      
-      // Create context for both mock and real modes
-      const context = {
-        property: property,
-        mode: mode,
-        user_preferences: {
-          language: 'en' as const,
-          communication_style: 'professional' as const,
-        },
-      } satisfies PropertyChatContext;
-
-      console.log('🔧 Creating session with context:', context);
-      
-      // Start session (handles both mock and real modes)
-      const newSession = await agentService.startSession(context);
-      setSession(newSession);
-      
-      console.log('✅ Session created:', newSession);
-      
-      // Get session history (empty for mock, might have data for real)
-      if (newSession.session_id) {
-        const history = await agentService.getSessionHistory(newSession.session_id);
-        if (history.length > 0) {
-          setMessages(history);
-          console.log(`📋 Loaded ${history.length} messages from history`);
-        } else {
-          // Se não há histórico, criar mensagem de boas-vindas
-          console.log('📝 No history found, creating welcome message');
-          const welcomeMessage: ChatMessage = {
-            id: `welcome-${Date.now()}`,
-            content: `👋 Hello! Welcome to Real Estate Assistant\n\n🏠 I'm here to help you with information about this property${property ? ` at ${property.formattedAddress}` : ''}.\n\nHow can I assist you today?`,
-            sender: 'agent',
-            timestamp: new Date(),
-            agent_name: mode === 'schedule' ? 'Mike - Scheduling Specialist' : 'Emma - Property Expert',
-          };
-          setMessages([welcomeMessage]);
-        }
-      }
-      
-    } catch (error) {
-      console.error('❌ Error initializing chat:', error);
-      
-      // Fallback: create basic welcome message
-      const fallbackMessage: ChatMessage = {
-        id: `fallback-${Date.now()}`,
-        content: `👋 Hello! Welcome to Real Estate Assistant\n\nI'm here to help you with property information. How can I assist you today?`,
-        sender: 'agent',
-        timestamp: new Date(),
-        agent_name: 'AI Assistant',
-      };
-      setMessages([fallbackMessage]);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const sendMessage = async () => {
-    if (!inputValue.trim() || isLoading) return;
-
-    const userMessage: ChatMessage = {
-      id: `user-${Date.now()}`,
-      content: inputValue,
-      sender: 'user',
-      timestamp: new Date(),
-    };
-
-    setMessages((prev) => [...prev, userMessage]);
-    setInputValue('');
-    setIsLoading(true);
-
-    try {
-      const response: AgentResponse = await agentService.sendMessage(
-        inputValue,
-        session?.session_id
-      );
-
-      const agentMessage: ChatMessage = {
-        id: `agent-${Date.now()}`,
-        content: response.message,
-        sender: 'agent',
-        timestamp: new Date(),
-        agent_name: response.agent_name,
-      };
-
-      setMessages((prev) => [...prev, agentMessage]);
-    } catch (error) {
-      console.error('❌ Error sending message:', error);
-      const errorMessage: ChatMessage = {
-        id: `error-${Date.now()}`,
-        content: `I apologize, but I encountered an error. Please try again.`,
-        sender: 'agent',
-        timestamp: new Date(),
-        agent_name: 'System',
-      };
-      setMessages((prev) => [...prev, errorMessage]);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      sendMessage();
-    }
-  };
-
-  // Show floating button if chat is not open
-  if (!isOpen) {
-    return (
-      <button
-        onClick={() => {
-          console.log('🎯 Floating button clicked, opening chat');
-          if (property) {
-            openChat(property, initialMode);
-          } else {
-            // Create minimal mock property
-            const mockProperty: any = {
-              id: 'general-chat',
-              formattedAddress: 'General Real Estate Inquiry'
-            };
-            openChat(mockProperty, 'details');
-          }
-        }}
-        className="fixed bottom-6 right-6 bg-blue-600 hover:bg-blue-700 text-white p-4 rounded-full shadow-lg transition-all duration-200 z-50"
-        title="Open Real Estate Assistant"
-      >
-        <MessageCircle className="w-6 h-6" />
-      </button>
-    );
-  }
-
-  // Show chat interface if open
   return (
-    <div className="fixed bottom-6 right-6 w-96 h-[600px] bg-white rounded-lg shadow-2xl border border-gray-200 flex flex-col z-50">
-      <div className="bg-gradient-to-r from-blue-600 to-blue-700 text-white p-4 rounded-t-lg">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-2">
-            <Home className="w-4 h-4" />
-            <div>
-              <h3 className="font-semibold text-sm">Real Estate Assistant</h3>
-              <p className="text-blue-100 text-xs">
-                {appMode === 'real' ? '🌐 Live Agent' : '🧪 Demo Mode'} • {session?.status || 'Connecting...'}
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={() => {
-              console.log('❌ Close button clicked');
-              // Encerrar sessão ao fechar
-              if (session?.session_id) {
-                agentService.endSession(session.session_id).catch(err => {
-                  console.warn('⚠️ Failed to end session on close:', err);
-                });
-              }
-              closeChat();
-            }}
-            className="text-blue-100 hover:text-white transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
+    <section
+      role="dialog"
+      aria-label={t.chat.open}
+      onKeyDown={(event) => event.key === 'Escape' && chat.close()}
+      className="fixed inset-0 z-40 flex flex-col bg-white shadow-strong sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[min(44rem,calc(100vh-3rem))] sm:w-[26rem] sm:rounded-xl sm:border sm:border-secondary-200"
+    >
+      <header className="flex items-center gap-3 border-b border-secondary-200 px-4 py-3">
+        <Avatar name={agent} />
+        <div className="flex-1">
+          <h2 className="font-semibold">{agent}</h2>
+          <p className="text-xs text-secondary-600">{t.chat.roles[agent]}</p>
         </div>
-      </div>
+        <IconButton text={t.chat.restart} onClick={chat.restart} disabled={busy}>
+          <RotateCcw className="h-4 w-4" aria-hidden />
+        </IconButton>
+        <IconButton text={t.common.close} onClick={chat.close}>
+          <X className="h-5 w-5" aria-hidden />
+        </IconButton>
+      </header>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {messages.map((message) => (
-          <div
-            key={message.id}
-            className={`flex ${message.sender === 'user' ? 'justify-end' : 'justify-start'}`}
-          >
-            <div
-              className={`max-w-[80%] p-3 rounded-lg ${
-                message.sender === 'user'
-                  ? 'bg-blue-600 text-white ml-4'
-                  : 'bg-gray-100 text-gray-800 mr-4'
-              }`}
-            >
-              {message.sender === 'agent' && (
-                <div className="flex items-center space-x-2 mb-2 text-xs text-gray-600">
-                  <Bot className="w-3 h-3" />
-                  <span className="font-medium">{message.agent_name || 'AI Assistant'}</span>
-                </div>
-              )}
-              
-              <div className="text-sm whitespace-pre-wrap">
-                {message.content}
-              </div>
-            </div>
-          </div>
+      <div ref={log} role="log" className="flex-1 space-y-4 overflow-y-auto p-4">
+        {chat.expired && <Aside text={t.chat.expired} />}
+        {lines.map((line) => (
+          <article key={line.id} data-line>
+            <Turn line={line} />
+          </article>
         ))}
-        
-        {isLoading && (
-          <div className="flex justify-start">
-            <div className="bg-gray-100 text-gray-800 p-3 rounded-lg mr-4">
-              <div className="flex items-center space-x-2">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span className="text-sm">Agent is typing...</span>
-              </div>
-            </div>
+        {busy && (
+          <p className="flex items-center gap-2 text-sm text-secondary-600">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            {t.chat.typing}
+          </p>
+        )}
+        {failure && <Problem code={failure.code} onRetry={failure.retry} />}
+        {!busy && listing && current && formOpen && (
+          <VisitForm
+            key={`${listing.id} ${draft?.day} ${draft?.at}`}
+            listing={listing}
+            draft={draft}
+            sessionId={current.sessionId}
+            onSent={() => {
+              setFormOpen(false);
+              chat.visitSent();
+            }}
+            onClose={() => setFormOpen(false)}
+          />
+        )}
+        {!busy && !failure && !formOpen && (
+          <div className="flex flex-wrap gap-2">
+            {listing && (
+              <Chip text={t.chat.openForm} onClick={() => setFormOpen(true)} strong />
+            )}
+            {current?.suggestions.map((text) => (
+              <Chip key={text} text={text} onClick={() => chat.send(text)} />
+            ))}
           </div>
         )}
-        
-        <div ref={messagesEndRef} />
       </div>
 
-      <div className="border-t border-gray-200 p-4">
-        <div className="flex space-x-2">
-          <input
-            type="text"
-            value={inputValue}
-            onChange={(e) => setInputValue(e.target.value)}
-            onKeyPress={handleKeyPress}
-            placeholder="Ask about property details, schedule a visit..."
-            className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
-            disabled={isLoading}
-          />
-          <button
-            onClick={sendMessage}
-            disabled={!inputValue.trim() || isLoading}
-            className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 text-white p-2 rounded-lg transition-colors"
-          >
-            <Send className="w-4 h-4" />
-          </button>
-        </div>
-        
-        <div className="mt-2 text-xs text-gray-500 text-center">
-          {appMode === 'real' ? '🌐 Live agent powered by AI' : '🧪 Demo responses - No real API calls'}
+      <Composer />
+    </section>
+  );
+}
+
+function Turn({ line }: { line: Line }) {
+  const { t } = useApp();
+  if (!line.speaker) {
+    return (
+      <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-xl rounded-br-sm bg-primary-600 px-3 py-2 text-sm text-white">
+        <span className="sr-only">{t.chat.you}: </span>
+        {line.text}
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      {line.handoffs.map(({ source, target }) => (
+        <Aside key={`${source}${target}`} text={t.chat.handoff(source, target)} />
+      ))}
+      <div className="flex gap-2">
+        <Avatar name={line.speaker} small />
+        <div className="min-w-0 flex-1 space-y-2">
+          <p className="text-xs text-secondary-600">
+            {line.speaker}
+            {line.byRules && <span title={t.chat.byRulesHint}> · {t.chat.byRules}</span>}
+          </p>
+          <p className="w-fit whitespace-pre-wrap break-words rounded-xl rounded-tl-sm bg-secondary-100 px-3 py-2 text-sm">
+            {line.text}
+          </p>
+          {line.results.map((card) => (
+            <Result key={card.listing.id} card={card} />
+          ))}
+          {line.results.length > 0 && line.totalFound > line.results.length && (
+            <p className="text-xs text-secondary-600">
+              {t.chat.found(line.results[line.results.length - 1].number, line.totalFound)}
+            </p>
+          )}
         </div>
       </div>
     </div>
   );
+}
+
+function Result({ card: { number, listing } }: { card: ResultCard }) {
+  const { t, language } = useApp();
+  const { send, busy } = useChat();
+  return (
+    <div data-result className="rounded-lg border border-secondary-200 p-3 text-sm">
+      <div className="flex items-baseline justify-between gap-2">
+        <Rent listing={listing} />
+        <span className="text-xs font-semibold text-secondary-600">{number}</span>
+      </div>
+      <Link to={`/properties/${encodeURIComponent(listing.id)}`} className="font-medium hover:underline">
+        {listing.addressLine1}, {listing.city}
+      </Link>
+      <p className="text-secondary-600">{summary(listing, language).join(' · ')}</p>
+      <div className="mt-2 flex gap-4">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => send(t.chat.aboutOption(number), { type: 'listing', propertyId: listing.id })}
+          className="link disabled:opacity-50"
+        >
+          {t.listing.details}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => send(t.chat.visitOption(number), { type: 'visit', propertyId: listing.id })}
+          className="link disabled:opacity-50"
+        >
+          {t.listing.visit}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Composer() {
+  const { t } = useApp();
+  const { send, busy, current } = useChat();
+  const [text, setText] = useState('');
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    field.current?.focus();
+  }, []);
+
+  function submit() {
+    if (!text.trim() || busy || !current) return;
+    send(text);
+    setText('');
+  }
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    submit();
+  }
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+      className="border-t border-secondary-200 p-3"
+    >
+      <div className="flex items-end gap-2">
+        <textarea
+          ref={field}
+          rows={1}
+          maxLength={2000}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={onKeyDown}
+          aria-label={t.chat.placeholder}
+          placeholder={t.chat.placeholder}
+          className="field max-h-32 resize-none"
+        />
+        <button type="submit" aria-label={t.chat.send} disabled={!text.trim() || busy} className="btn-primary px-3">
+          <Send className="h-5 w-5" aria-hidden />
+        </button>
+      </div>
+      <p className="mt-2 text-center text-xs text-secondary-600">{t.chat.notice}</p>
+    </form>
+  );
+}
+
+const AVATARS: Record<string, string> = {
+  Alex: 'bg-primary-600',
+  Emma: 'bg-accent-700',
+  Mike: 'bg-success-700',
 };
 
-export default PropertyAgentChat; 
+function Avatar({ name, small = false }: { name: string; small?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={`flex shrink-0 items-center justify-center rounded-full font-semibold text-white ${AVATARS[name]} ${
+        small ? 'h-7 w-7 text-xs' : 'h-9 w-9'
+      }`}
+    >
+      {name[0]}
+    </span>
+  );
+}
+
+function Aside({ text }: { text: string }) {
+  return (
+    <p className="flex items-center justify-center gap-1 text-xs text-secondary-600">
+      <ArrowRight className="h-3 w-3" aria-hidden />
+      {text}
+    </p>
+  );
+}
+
+function Chip({ text, onClick, strong = false }: { text: string; onClick: () => void; strong?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-full border px-3 py-1.5 text-left text-sm transition-colors ${
+        strong
+          ? 'border-primary-600 bg-primary-50 font-medium text-primary-700 hover:bg-primary-100'
+          : 'border-secondary-300 text-secondary-800 hover:bg-secondary-100'
+      }`}
+    >
+      {text}
+    </button>
+  );
+}
+
+interface IconButtonProps {
+  text: string;
+  onClick: () => void;
+  disabled?: boolean;
+  children: React.ReactNode;
+}
+
+function IconButton({ text, onClick, disabled, children }: IconButtonProps) {
+  return (
+    <button
+      type="button"
+      aria-label={text}
+      title={text}
+      onClick={onClick}
+      disabled={disabled}
+      className="rounded-lg p-2 text-secondary-600 hover:bg-secondary-100 disabled:opacity-50"
+    >
+      {children}
+    </button>
+  );
+}

@@ -1,100 +1,80 @@
-// Tipos baseados na estrutura exata da API RentCast
-export interface ListingAgent {
-  name: string;
-  phone: string;
-  email: string;
-  website: string;
+export type ApiMode = 'mock' | 'real';
+export type SortOrder = 'cheapest' | 'largest' | 'newest';
+
+export interface Contact {
+  name: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
 }
 
-export interface ListingOffice {
-  name: string;
-  phone: string;
-  email: string;
-}
-
-export interface PropertyHistory {
-  [date: string]: {
-    event: string;
-    price: number;
-    listingType: string;
-    listedDate: string;
-    removedDate: string | null;
-    daysOnMarket: number;
-  };
-}
-
+/** A rental listing. `null` always means that the listing does not say. */
 export interface Property {
   id: string;
   formattedAddress: string;
   addressLine1: string;
-  addressLine2: string;
+  addressLine2: string | null;
   city: string;
   state: string;
-  zipCode: string;
-  county: string;
-  latitude: number;
-  longitude: number;
-  propertyType: string;
-  bedrooms: number;
-  bathrooms: number;
-  squareFootage: number;
-  lotSize: number;
-  yearBuilt: number;
+  zipCode: string | null;
+  county: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  propertyType: string | null;
+  price: number | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  squareFootage: number | null;
+  lotSize: number | null;
+  yearBuilt: number | null;
   status: string;
-  price: number;
-  listingType: string;
-  listedDate: string;
-  removedDate: string | null;
-  createdDate: string;
-  lastSeenDate: string;
-  daysOnMarket: number;
-  mlsName: string;
-  mlsNumber: string;
-  listingAgent: ListingAgent;
-  listingOffice: ListingOffice;
-  history: PropertyHistory;
+  listedDate: string | null;
+  daysOnMarket: number | null;
+  availableFrom: string | null;
+  leaseMonths: number | null;
+  mlsName: string | null;
+  mlsNumber: string | null;
+  listingAgent: Contact | null;
+  listingOffice: Contact | null;
+  description: string | null;
+  amenities: string[] | null;
+  petPolicy: string | null;
+  utilitiesIncluded: string[] | null;
+  source: 'catalogue' | 'rentcast';
 }
 
+/** Filters as they appear in the address bar, so every value is text. */
 export interface SearchFilters {
   city?: string;
   state?: string;
-  minPrice?: number;
-  maxPrice?: number;
-  minBedrooms?: number;
-  maxBedrooms?: number;
-  minBathrooms?: number;
-  maxBathrooms?: number;
+  minPrice?: string;
+  maxPrice?: string;
+  minBedrooms?: string;
+  minBathrooms?: string;
+  minSquareFootage?: string;
+  maxSquareFootage?: string;
   propertyType?: string;
-  minSquareFootage?: number;
-  maxSquareFootage?: number;
+  pets?: string;
+  amenities?: string[];
 }
 
-export interface SearchResponse {
-  properties: Property[];
+export interface PropertyPage {
+  items: Property[];
   total: number;
-  page: number;
-  limit: number;
-  hasMore: boolean;
+  offset: number;
+  notChecked: string[];
 }
 
-export interface ApiResponse<T> {
-  success: boolean;
-  data: T;
-  message?: string;
-  error?: string;
+export interface ModeStatus {
+  available: boolean;
+  areas: string[];
+  usage: { month: string; requests: number; limit: number } | null;
 }
 
-export type ApiMode = 'mock' | 'real';
-
-export interface PropertyCardProps {
-  property: Property;
-  onSelect?: (property: Property) => void;
-  onSchedule?: (property: Property) => void;
-  className?: string;
+export interface Health {
+  defaultMode: ApiMode;
+  modes: Record<ApiMode, ModeStatus>;
+  models: string[];
+  nextModel: string;
+  dashboard: boolean;
 }
-
-export interface SearchFormProps {
-  onSearch: (filters: SearchFilters) => void;
-  loading?: boolean;
-  initialFilters?: SearchFilters;
-} 

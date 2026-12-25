@@ -4,6 +4,13 @@ export interface TimeSlot {
   available: boolean;
 }
 
+export interface DaySlots {
+  slots: TimeSlot[];
+  timezone: string;
+  closedCode: string | null;
+  nextOpenDays: string[];
+}
+
 export interface AppointmentRequest {
   propertyId: string;
   clientName: string;
@@ -12,38 +19,17 @@ export interface AppointmentRequest {
   preferredDate: string;
   preferredTime: string;
   message?: string;
-  appointmentType: 'viewing' | 'consultation' | 'negotiation';
+  /** Conversation where the visit was prepared, so that the agents know about it. */
+  sessionId?: string;
 }
 
 export interface Appointment {
   id: string;
   propertyId: string;
   propertyAddress: string;
-  clientName: string;
-  clientEmail: string;
-  clientPhone: string;
   scheduledDate: string;
   scheduledTime: string;
+  timezone: string;
+  durationMinutes: number;
   status: 'pending' | 'confirmed' | 'cancelled' | 'completed';
-  appointmentType: 'viewing' | 'consultation' | 'negotiation';
-  message?: string;
-  createdAt: string;
-  updatedAt: string;
-  agentName?: string;
-  agentEmail?: string;
-  agentPhone?: string;
 }
-
-export interface ScheduleFormProps {
-  propertyId: string;
-  onSubmit: (appointment: AppointmentRequest) => void;
-  onClose: () => void;
-  loading?: boolean;
-}
-
-export interface AppointmentCardProps {
-  appointment: Appointment;
-  onCancel?: (appointmentId: string) => void;
-  onReschedule?: (appointmentId: string) => void;
-  className?: string;
-} 
