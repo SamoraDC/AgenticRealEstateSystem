@@ -6,6 +6,7 @@ import pytest
 from pydantic_ai.exceptions import (
     ModelAuthenticationError,
     ModelConnectionError,
+    ModelHTTPError,
     ModelNotFoundError,
     ModelQuotaExceededError,
     ModelRateLimitError,
@@ -46,8 +47,24 @@ def board(clock) -> HealthBoard:
             ModelRateLimitError("a", "x", body={"message": "Limit on requests per day (RPD)"}),
             6 * HOUR,
         ),
+        (  # the words of Cloudflare
+            "groq:a",
+            ModelRateLimitError("a", "x", body={"message": "used up your daily free allocation"}),
+            6 * HOUR,
+        ),
+        # Groq gives requests back along the day. Google asks for seconds even when the day is over.
+        ("groq:a", ModelQuotaExceededError("a", "no more", retry_after=864), 864),
+        ("google:b", ModelQuotaExceededError("b", "no more", retry_after=14), 14 * HOUR),
         ("groq:a", ModelAuthenticationError("a", "bad key"), 24 * HOUR),
         ("groq:a", ModelNotFoundError("a", "retired"), 24 * HOUR),
+        # Groq and Cloudflare do not use 404 for a model that is gone.
+        (
+            "groq:a",
+            ModelHTTPError(400, "a", provider_error_code="model_decommissioned"),
+            24 * HOUR,
+        ),
+        ("groq:a", ModelHTTPError(400, "a", {"message": "No such model @cf/a or task"}), 24 * HOUR),
+        ("groq:a", ModelHTTPError(410, "a", {"message": "a was deprecated"}), 24 * HOUR),
         ("groq:a", ModelServerError("a", "oops"), 30),
         ("groq:a", ModelConnectionError("a", "offline"), 30),
         ("groq:a", ModelRequestRejectedError("a", "bad request"), 0),

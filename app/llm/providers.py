@@ -39,6 +39,9 @@ DEFAULT_CHAIN = (
 
 PROVIDERS = ("groq", "google", "openrouter", "cloudflare", "nvidia", "ollama")
 
+# These can answer without reasoning first. The others reason as little as possible.
+_NO_REASONING = ("groq:qwen/", "cloudflare:", "ollama:")
+
 _NVIDIA_URL = "https://integrate.api.nvidia.com/v1"
 
 
@@ -46,18 +49,15 @@ def _model_settings(spec: str, settings: Settings) -> ModelSettings:
     """Return the request settings of one model.
 
     The provider SDK must not retry: a retry spends the same small quota, and the next model of
-    the chain is a better use of the customer's time.
+    the chain is a better use of the customer's time. Reasoning counts in ``max_tokens``, so a
+    long one could leave no room for the answer.
     """
-    values = ModelSettings(
+    return ModelSettings(
         temperature=settings.llm_temperature,
         max_tokens=settings.llm_max_tokens,
         max_retries=0,
+        thinking=False if spec.startswith(_NO_REASONING) else "low",
     )
-    if spec.startswith("groq:qwen/"):
-        values["thinking"] = False
-    elif spec.startswith(("groq:", "google:")):
-        values["thinking"] = "low"
-    return values
 
 
 def seconds_allowed(spec: str, settings: Settings) -> float:
@@ -98,6 +98,15 @@ def build_model(spec: str, settings: Settings) -> Model | None:
                 api_key=settings.cloudflare_api_token,
                 account_id=settings.cloudflare_account_id,
             ),
+            # The library assumes the least of a model that it does not list, and would not even
+            # send a request with tools. Cloudflare documents the tools and the switch of GLM.
+            profile=OpenAIModelProfile(
+                supports_tools=True,
+                supports_thinking="glm" in name,
+                openai_chat_thinking_false_body={
+                    "chat_template_kwargs": {"enable_thinking": False}
+                },
+            ),
             settings=options,
         )
     if provider == "nvidia" and settings.nvidia_api_key:
@@ -107,6 +116,7 @@ def build_model(spec: str, settings: Settings) -> Model | None:
                 "nvidia", base_url=_NVIDIA_URL, api_key=settings.nvidia_api_key
             ),
             profile=OpenAIModelProfile(
+                supports_thinking="gpt-oss" in name,
                 openai_supports_strict_tool_definition=False,
                 openai_chat_supports_max_completion_tokens=False,
             ),

@@ -141,11 +141,13 @@ has to rest and for how long:
 | Failure | Rest |
 |---|---|
 | Limit per minute | what the provider asks, or one minute |
-| Daily quota | until the reset: midnight in California for Google, midnight UTC for the others |
-| Refused key or unknown model | one day, visible in the dashboard |
+| Daily quota | what Groq asks, since it gives requests back along the day. For the others, until the reset: midnight in California for Google, midnight UTC for OpenRouter and Cloudflare |
+| Refused key, or a model that was retired | one day, visible in the dashboard |
 | No answer | 30 seconds |
 
-The providers' libraries do not retry on their own, because each retry spends the same small quota.
+Two settings follow from the small quotas. The providers' libraries do not retry on their own,
+because each retry spends one more request. And the models reason as little as they allow, because
+reasoning counts in the limit of tokens and could leave no room for the answer.
 
 When nobody can answer, `app/offline` takes over with the same state, tools and handoffs. It reads
 filters, dates and questions with rules and says what it did not understand. The interface marks
@@ -168,7 +170,9 @@ those answers.
 
 ## Changing things
 
-- **A provider:** a branch in `llm/providers.py` and its place in `DEFAULT_CHAIN`.
+- **A provider:** a branch in `llm/providers.py` and its place in `DEFAULT_CHAIN`. The tests in
+  `tests/llm/test_chain.py` then send a whole conversation turn through its real client to a local
+  server, which is how a wrong capability or a wrong parameter shows up without a key.
 - **A tool:** a function with a clear name and description in the module of the agent. If the rules
   need it too, the logic goes in `app/tools`. A tool that saves something does it through the state.
 - **An agent:** its name in `state.py`, its instructions, its section in `context.py`, a module that

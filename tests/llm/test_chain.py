@@ -8,15 +8,29 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import pytest
+from openai import AsyncOpenAI
+from pydantic_ai.providers.cloudflare import CloudflareProvider
+from pydantic_ai.providers.openrouter import OpenRouterProvider
 
 from app.data import Database, LocalCatalogue, VisitBook
 from app.llm import OFFLINE, ModelChain, providers
 from app.orchestration.service import ChatService
 from tests.support import NOW, settings
 
+ALL_MODELS = [*providers.DEFAULT_CHAIN, "ollama:gemma4:e2b"]
+ALL_KEYS = {
+    "groq_api_key": "groq-key",
+    "google_api_key": "google-key",
+    "openrouter_api_key": "openrouter-key",
+    "cloudflare_api_token": "cloudflare-key",
+    "cloudflare_account_id": "account",
+    "nvidia_api_key": "nvidia-key",
+}
+TEXT = "Encontrei opções para você em Brickell."
+
 
 class Provider:
-    """An OpenAI-compatible server. ``failures`` maps a path prefix to what it answers."""
+    """A server that answers like the providers. ``failures`` maps a path prefix to a refusal."""
 
     def __init__(self) -> None:
         self.requests: list[tuple[str, dict[str, str], dict[str, Any]]] = []
@@ -37,7 +51,8 @@ class Provider:
                 place = self.path.split("/")[1]
                 time.sleep(owner.delay.get(place, 0))
                 status, extra = owner.failures.get(place, (200, {}))
-                answer = owner.answer(body) if status == 200 else {"error": {"message": "no"}}
+                answers = owner.gemini if "contents" in body else owner.answer
+                answer = answers(body) if status == 200 else {"error": {"message": "no"}}
                 raw = json.dumps(answer).encode()
                 self.send_response(status)
                 for key, value in ({"content-type": "application/json"} | extra).items():
@@ -52,7 +67,7 @@ class Provider:
     @staticmethod
     def answer(body: dict[str, Any]) -> dict[str, Any]:
         if body["messages"][-1]["role"] == "tool":
-            message = {"role": "assistant", "content": "Encontrei opções para você em Brickell."}
+            message = {"role": "assistant", "content": TEXT}
         else:
             function = {"name": "search_properties", "arguments": '{"city": "Brickell"}'}
             call = {"id": "call_1", "type": "function", "function": function}
@@ -62,8 +77,26 @@ class Provider:
             "object": "chat.completion",
             "created": 1,
             "model": body["model"],
-            "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+            "provider": "someone",  # this and the native reason only exist in OpenRouter
+            "choices": [
+                {
+                    "index": 0,
+                    "message": message,
+                    "finish_reason": "stop",
+                    "native_finish_reason": "stop",
+                }
+            ],
             "usage": {"prompt_tokens": 1500, "completion_tokens": 20, "total_tokens": 1520},
+        }
+
+    @staticmethod
+    def gemini(body: dict[str, Any]) -> dict[str, Any]:
+        call = {"name": "search_properties", "args": {"city": "Brickell"}}
+        done = any("functionResponse" in part for part in body["contents"][-1]["parts"])
+        part = {"text": TEXT} if done else {"functionCall": call}
+        return {
+            "candidates": [{"content": {"role": "model", "parts": [part]}, "finishReason": "STOP"}],
+            "usageMetadata": {"promptTokenCount": 1500, "candidatesTokenCount": 20},
         }
 
     def paths(self) -> list[str]:
@@ -76,18 +109,26 @@ def provider(monkeypatch) -> Iterator[Provider]:
     threading.Thread(target=fake.server.serve_forever, daemon=True).start()
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     monkeypatch.setenv("GROQ_BASE_URL", f"{fake.url}/groq")
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", f"{fake.url}/google")
     monkeypatch.setattr(providers, "_NVIDIA_URL", f"{fake.url}/nvidia/v1")
+
+    def openrouter(api_key: Any) -> OpenRouterProvider:
+        key = api_key.get_secret_value()
+        client = AsyncOpenAI(api_key=key, base_url=f"{fake.url}/openrouter/v1")
+        return OpenRouterProvider(openai_client=client)
+
+    def cloudflare(api_key: Any, account_id: str) -> CloudflareProvider:
+        return CloudflareProvider(api_key=api_key, base_url=f"{fake.url}/cloudflare/{account_id}")
+
+    monkeypatch.setattr(providers, "OpenRouterProvider", openrouter)
+    monkeypatch.setattr(providers, "CloudflareProvider", cloudflare)
     yield fake
     fake.server.shutdown()
 
 
 async def ask(**values: Any):
-    config = settings(
-        groq_api_key="groq-key",
-        nvidia_api_key="nvidia-key",
-        llm_chain="groq:openai/gpt-oss-120b,nvidia:openai/gpt-oss-120b",
-        **values,
-    )
+    chain = {"llm_chain": "groq:openai/gpt-oss-120b,nvidia:openai/gpt-oss-120b"}
+    config = settings(**(ALL_KEYS | chain | values))
     database = Database(":memory:")
     chain = ModelChain(config)
     chat = ChatService(
@@ -120,10 +161,37 @@ async def test_sends_small_and_deterministic_requests(provider) -> None:
     assert size < 2500, "a request must fit several times in the 8,000 tokens a minute of Groq"
 
 
-async def test_nothing_about_the_project_is_sent(provider) -> None:
-    await ask()
-    for _, headers, _ in provider.requests:
-        assert not {"http-referer", "x-title", "referer"} & headers.keys()
+@pytest.mark.parametrize("spec", ALL_MODELS)
+async def test_every_default_model_answers_with_tools(provider, spec) -> None:
+    name, _, model = spec.partition(":")
+    reply, chat = await ask(llm_chain=spec, ollama_base_url=f"{provider.url}/ollama")
+    assert reply.answered_by == "model", chat.traces.latest(1)[0]["problems"]
+    assert reply.message.content == TEXT
+    assert reply.results
+    assert [path.split("/")[1] for path in provider.paths()] == [name, name]
+    for path, headers, body in provider.requests:
+        assert model in (body.get("model"), path.split("/")[-1].split(":")[0])
+        assert not {"http-referer", "x-title", "referer"} & headers.keys(), "who we are is private"
+
+
+@pytest.mark.parametrize(
+    ("spec", "expected"),
+    [
+        ("groq:openai/gpt-oss-120b", {"reasoning_effort": "low"}),
+        ("groq:qwen/qwen3.8-27b", {"reasoning_effort": "none"}),
+        ("nvidia:openai/gpt-oss-120b", {"reasoning_effort": "low"}),
+        ("openrouter:openrouter/free", {"reasoning": {"effort": "low", "enabled": True}}),
+        ("ollama:gemma4:e2b", {"reasoning_effort": "none"}),
+        (
+            "cloudflare:@cf/zai-org/glm-4.7-flash",
+            {"chat_template_kwargs": {"enable_thinking": False}},
+        ),
+    ],
+)
+async def test_the_answer_is_not_cut_by_a_long_reasoning(provider, spec, expected) -> None:
+    await ask(llm_chain=spec, ollama_base_url=f"{provider.url}/ollama")
+    body = provider.requests[0][2]
+    assert {key: body.get(key) for key in expected} == expected
 
 
 async def test_moves_on_without_repeating_a_refused_request(provider) -> None:
@@ -166,16 +234,8 @@ def test_only_configured_providers_take_part() -> None:
 
 
 def test_every_default_model_can_be_built() -> None:
-    config = settings(
-        groq_api_key="k",
-        google_api_key="k",
-        openrouter_api_key="k",
-        cloudflare_api_token="k",
-        cloudflare_account_id="a",
-        nvidia_api_key="k",
-        ollama_base_url="http://localhost:11434",
-    )
-    assert ModelChain(config).configured == [*providers.DEFAULT_CHAIN, "ollama:gemma4:e2b"]
+    config = settings(**ALL_KEYS, ollama_base_url="http://localhost:11434")
+    assert ModelChain(config).configured == ALL_MODELS
 
 
 def test_a_wrong_chain_is_explained() -> None:

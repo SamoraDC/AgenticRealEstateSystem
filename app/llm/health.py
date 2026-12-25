@@ -4,6 +4,7 @@ Free tiers answer "429" many times a day. Asking a model that just refused waste
 some providers, quota. So each refusal puts the model to rest for as long as the provider asks.
 """
 
+import re
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -15,6 +16,7 @@ from pydantic_ai.exceptions import (
     ModelAPIError,
     ModelAuthenticationError,
     ModelConnectionError,
+    ModelHTTPError,
     ModelNotFoundError,
     ModelQuotaExceededError,
     ModelRateLimitError,
@@ -26,6 +28,23 @@ from pydantic_ai.usage import RequestUsage
 
 _DAY = 24 * 3600
 _RESET_ZONE = {"google": "America/Los_Angeles"}  # the others reset at midnight UTC
+_DAILY = re.compile(r"per[- ]day|\bdaily\b", re.IGNORECASE)
+
+
+def _day_is_over(error: ModelAPIError) -> bool:
+    return isinstance(error, ModelQuotaExceededError) or (
+        isinstance(error, ModelRateLimitError) and bool(_DAILY.search(str(error.body)))
+    )
+
+
+def _model_is_gone(error: ModelAPIError) -> bool:
+    """Tell whether the model was retired. Groq says it with a 400, Cloudflare with a 400 or 410."""
+    return (
+        isinstance(error, ModelNotFoundError)
+        or (isinstance(error, ModelHTTPError) and error.status_code == 410)
+        or error.provider_error_code == "model_decommissioned"
+        or "no such model" in str(error.body).lower()
+    )
 
 
 @dataclass
@@ -85,17 +104,16 @@ class HealthBoard:
         return rows
 
     def _rest(self, key: str, error: ModelAPIError) -> tuple[float, str]:
-        daily = "per-day" in str(error.body).lower() or "per day" in str(error.body).lower()
-        if isinstance(error, ModelQuotaExceededError) or (
-            isinstance(error, ModelRateLimitError) and daily
-        ):
-            seconds = error.retry_after or self._seconds_to_reset(key.partition(":")[0])
-            return min(seconds, _DAY), "daily quota used"
+        provider = key.partition(":")[0]
+        if _day_is_over(error):
+            # Google asks for a few seconds even then, and would refuse again until midnight.
+            asked = None if provider == "google" else error.retry_after
+            return min(asked or self._seconds_to_reset(provider), _DAY), "quota used up"
         if isinstance(error, ModelRateLimitError):
             return min(error.retry_after or 60, _DAY), "rate limit reached"
         if isinstance(error, ModelAuthenticationError):
             return _DAY, "the provider refused the key"
-        if isinstance(error, ModelNotFoundError):
+        if _model_is_gone(error):
             return _DAY, "the model is not available"
         if isinstance(
             error,
