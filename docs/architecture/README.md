@@ -136,8 +136,9 @@ each layer, the tools, the handoffs, including the refused ones, and what the gu
 The dashboard and `main.py --trace` show it. It keeps no text of the conversation.
 
 **The quality is measured by outcome.** `app/evals` plays conversations and checks the state they
-leave: the filters, the listing, the draft of the visit. The wording is free. Run it before changing
-a model or an instruction.
+leave: the filters, the listing, the draft of the visit. The wording is free. When a model asks for
+a minute, the evaluation waits, and when the rules answer in its place, the conversation fails. Run
+it before changing a model or an instruction.
 
 ## Models
 

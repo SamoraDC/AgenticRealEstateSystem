@@ -53,6 +53,13 @@ One key from Groq and one from Google are a good start. `LLM_CHAIN` replaces the
 `/api/health` tells which model answers next. These plans change often, so trust the links more
 than the table.
 
+After you add the keys, play one conversation with each model. It goes from a search to a visit and
+says, in the words of the provider, why a model did not answer:
+
+```bash
+uv run python -m app.evals --only pt_search_to_visit --pause 5
+```
+
 Free plans have another price. Google
 [uses their content to improve its products](https://aistudio.google.com/docs/pricing), and on
 OpenRouter [each provider has its own policy](https://openrouter.ai/docs/guides/privacy/logging),
@@ -132,8 +139,9 @@ uv run python -m app.evals --model groq:openai/gpt-oss-120b --only search
 The tests replace the models with scripts, so they check the harness and not the intelligence of a
 model. For that there is `app.evals`: conversations in three languages judged by their outcome
 (were the filters right, was the right listing chosen, was the visit left ready), never by the
-words of the answer. Run it with your keys before you change the order of the models or the
-instructions of an agent. It waits between messages to respect the limits per minute.
+words of the answer. An answer written by the rules counts as a failure of the model. Run it with
+your keys before you change the order of the models or the instructions of an agent. It respects the
+limits per minute, so the twelve conversations take about ten minutes.
 
 ## Development
 

@@ -7,7 +7,7 @@ import sys
 from app.llm import ModelChain
 from config import get_settings
 
-from .runner import Report, new_chat, play
+from .runner import LONGEST_WAIT, Report, new_chat, play
 from .scenarios import SCENARIOS
 
 
@@ -29,16 +29,24 @@ def _arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-async def _evaluate(name: str, chain: ModelChain, only: str | None, pause: float) -> bool:
+def _gone(chain: ModelChain) -> str | None:
+    """Return why the model will not answer any time soon, or None if it will."""
+    for row in chain.board.snapshot():
+        if row["resting_seconds"] > LONGEST_WAIT:
+            return str(row["reason"])
+    return None
+
+
+async def evaluate(name: str, chain: ModelChain, only: str | None, pause: float) -> bool:
+    """Play the scenarios with one model, or with the rules, and tell whether all of them passed."""
     chat = new_chat(get_settings(), chain)
+    scenarios = [scenario for scenario in SCENARIOS if not only or only in scenario.name]
     print(f"\n{name}")
     print(f"{'scenario':38} {'result':8} {'calls':>5} {'tokens':>7} {'seconds':>8}")
     reports: list[Report] = []
     await chain.open()
     try:
-        for scenario in SCENARIOS:
-            if only and only not in scenario.name:
-                continue
+        for scenario in scenarios:
             report = await play(chat, scenario, pause)
             reports.append(report)
             result = "failed" if report.failures else "ok"
@@ -48,22 +56,26 @@ async def _evaluate(name: str, chain: ModelChain, only: str | None, pause: float
             )
             for failure in report.failures:
                 print(f"    {failure}")
+            if reason := _gone(chain):
+                print(f"Stopped here: {reason}.")
+                break
     finally:
         await chain.close()
     passed = sum(not report.failures for report in reports)
     print(
-        f"{passed} of {len(reports)} passed, {sum(r.model_calls for r in reports)} model calls, "
+        f"{passed} of {len(scenarios)} passed, {sum(r.model_calls for r in reports)} model calls "
+        f"({sum(r.refused_calls for r in reports)} more refused), "
         f"{sum(r.answered_by_rules for r in reports)} answers written by the rules, "
         f"{sum(r.guardrails for r in reports)} answers corrected by the guardrails"
     )
-    return passed == len(reports)
+    return passed == len(scenarios)
 
 
 async def _main() -> int:
     arguments, settings = _arguments(), get_settings()
     if arguments.rules:
         chain = ModelChain(settings, models=[])
-        return 0 if await _evaluate("rules", chain, arguments.only, 0) else 1
+        return 0 if await evaluate("rules", chain, arguments.only, 0) else 1
     models = arguments.model or ModelChain(settings).configured
     if not models:
         print("No model is configured. Add a free key to .env, or use --rules.")
@@ -75,7 +87,7 @@ async def _main() -> int:
             print(f"\n{model}: its provider has no key in .env")
             good = False
             continue
-        good &= await _evaluate(model, chain, arguments.only, arguments.pause)
+        good &= await evaluate(model, chain, arguments.only, arguments.pause)
     return 0 if good else 1
 
 
