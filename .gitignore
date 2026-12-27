@@ -43,22 +43,16 @@ node_modules/
 .DS_Store
 Thumbs.db
 
-# Claude Code, Claude Flow and Roo generated files
+# Files that coding assistants generate
 .claude/
 .mcp.json
-Claude.json
-claude-flow
-claude-flow.config.json
+.roo/
+.roomodes
 .swarm/
 .hive-mind/
 .claude-flow/
-.roo
+claude-flow
+claude-flow.config.json
 hive-mind-prompt-*.txt
-memory/*
-!memory/agents/
-!memory/sessions/
-memory/agents/*
-!memory/agents/README.md
-memory/sessions/*
-!memory/sessions/README.md
-coordination/
+/memory/
+/coordination/
