@@ -1,12 +1,15 @@
 import labels from '../../../app/texts/labels.json';
-import { texts, type Language } from '@/i18n';
+import { t } from '@/texts';
 import type { Appointment } from '@/types/appointment';
 import type { Property } from '@/types/property';
 
+/** Always the same, because the browser would write dates and numbers in its own language. */
+const LOCALE = 'en-US';
+
 /** Name a code with the same words that the agents use. An unknown code is shown as it came. */
-export function label(group: keyof typeof labels, code: string, language: Language): string {
-  const table = labels[group] as Record<string, Record<Language, string>>;
-  return table[code]?.[language] ?? code.replace(/_/g, ' ');
+export function label(group: keyof typeof labels, code: string): string {
+  const table: Record<string, string> = labels[group];
+  return table[code] ?? code.replace(/_/g, ' ');
 }
 
 export function capital(text: string): string {
@@ -16,28 +19,19 @@ export function capital(text: string): string {
 export const propertyTypes = Object.keys(labels.types);
 export const amenityCodes = Object.keys(labels.amenities);
 
-function number(value: number, language: Language): string {
-  return new Intl.NumberFormat(texts[language].locale, {
-    maximumFractionDigits: 0,
-    useGrouping: true,
-  }).format(value);
+const whole = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
+
+export function money(value: number): string {
+  return `$${whole.format(value)}`;
 }
 
-export function money(value: number, language: Language): string {
-  return `${language === 'en' ? '$' : 'US$ '}${number(value, language)}`;
-}
-
-/** Square feet, after square metres for whoever thinks in metres. */
-export function area(feet: number, language: Language): string {
-  const original = `${number(feet, language)} sq ft`;
-  return language === 'en'
-    ? original
-    : `${number(feet * 0.092903, language)} m² (${original})`;
+export function area(feet: number): string {
+  return `${whole.format(feet)} sq ft`;
 }
 
 /** Write "2026-12-29" as a date. It is a calendar day, so no time zone may move it. */
-export function date(day: string, language: Language, style: 'weekday' | 'year'): string {
-  return new Intl.DateTimeFormat(texts[language].locale, {
+export function date(day: string, style: 'weekday' | 'year'): string {
+  return new Intl.DateTimeFormat(LOCALE, {
     day: 'numeric',
     month: 'long',
     ...(style === 'weekday' ? { weekday: 'long' } : { year: 'numeric' }),
@@ -45,8 +39,8 @@ export function date(day: string, language: Language, style: 'weekday' | 'year')
   }).format(new Date(`${day}T00:00:00Z`));
 }
 
-export function clock(at: string, language: Language): string {
-  return new Intl.DateTimeFormat(texts[language].locale, {
+export function clock(at: string): string {
+  return new Intl.DateTimeFormat(LOCALE, {
     hour: 'numeric',
     minute: '2-digit',
     timeZone: 'UTC',
@@ -59,12 +53,11 @@ export function place(listing: Property): string {
 }
 
 /** The numbers that let someone choose between listings. Gaps are left out. */
-export function summary(listing: Property, language: Language): string[] {
-  const { listing: t } = texts[language];
+export function summary(listing: Property): string[] {
   return [
-    listing.bedrooms !== null && t.bedrooms(listing.bedrooms),
-    listing.bathrooms !== null && t.bathrooms(listing.bathrooms),
-    listing.squareFootage !== null && area(listing.squareFootage, language),
+    listing.bedrooms !== null && t.listing.bedrooms(listing.bedrooms),
+    listing.bathrooms !== null && t.listing.bathrooms(listing.bathrooms),
+    listing.squareFootage !== null && area(listing.squareFootage),
   ].filter((part): part is string => Boolean(part));
 }
 

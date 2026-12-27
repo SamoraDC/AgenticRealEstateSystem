@@ -1,10 +1,10 @@
-"""Places known by the local catalogue, and the time zone of each state."""
+"""Places known by the local catalog, and the time zone of each state."""
 
 import re
 import unicodedata
 
-# Listing area: (municipality, county). Neighbourhoods point to the city they belong to.
-CATALOGUE_AREAS: dict[str, tuple[str, str]] = {
+# Listing area: (municipality, county). Neighborhoods point to the city they belong to.
+CATALOG_AREAS: dict[str, tuple[str, str]] = {
     "Brickell": ("Miami", "Miami-Dade"),
     "Coconut Grove": ("Miami", "Miami-Dade"),
     "Design District": ("Miami", "Miami-Dade"),
@@ -21,17 +21,13 @@ CATALOGUE_AREAS: dict[str, tuple[str, str]] = {
     "Hollywood": ("Hollywood", "Broward"),
 }
 
+NEIGHBORHOODS = {area for area, (city, _) in CATALOG_AREAS.items() if area != city}
+
 _WIDE_AREAS = {
     "greater miami",
     "miami area",
     "miami metro",
     "south florida",
-    "grande miami",
-    "regiao de miami",
-    "sul da florida",
-    "gran miami",
-    "area de miami",
-    "sur de florida",
     "florida",
 }
 
@@ -49,59 +45,71 @@ _TIMEZONES = {
 _STATE_TIMEZONE = {state: zone for zone, states in _TIMEZONES.items() for state in states.split()}
 
 
-def normalise(text: str) -> str:
+def normalize(text: str) -> str:
     """Lowercase, without accents, state suffix or repeated spaces."""
     plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
     plain = re.sub(r"(,\s*(fl|florida|usa)|\s+fl)\.?$", "", plain.strip())
     return re.sub(r"\s+", " ", plain).strip()
 
 
-_AND = r"or|and|ou|e|y|o"
 _STATE_SUFFIX = re.compile(
-    rf",\s*(?P<code>[A-Z]{{2}}|florida)\s*(?=$|[,/]|\s(?:{_AND})\s)", re.IGNORECASE
+    r",\s*(?P<code>[A-Z]{2}|florida)\s*(?=$|[,/]|\s(?:or|and)\s)", re.IGNORECASE
 )
 
 
 def split_places(text: str) -> list[str]:
-    """Split "Brickell, Wynwood or Austin, TX" into its places, each one with its state."""
+    """Split "Brickell, Wynwood or Austin, TX" into its places, each one with its state.
+
+    "Brickell, Miami" is a single place, because the second name only says where the first one is.
+    People also write "South Beach, Miami", although it is in Miami Beach.
+    """
 
     def keep(match: re.Match[str]) -> str:
         code = state_code(match["code"])
         return f"\0{code} " if code else match[0]
 
-    parts = re.split(rf"\s*(?:[,/]|\b(?:{_AND})\b)\s*", _STATE_SUFFIX.sub(keep, text))
-    return [part.replace("\0", ", ").strip() for part in parts if part.strip()]
+    places: list[str] = []
+    for choice in re.split(r"/|\b(?:or|and)\b", _STATE_SUFFIX.sub(keep, text)):
+        before: set[str] = set()
+        for part in filter(None, map(str.strip, choice.split(","))):
+            place = part.replace("\0", ", ").strip()
+            areas = areas_for(place)
+            around = before < areas or (before <= NEIGHBORHOODS and normalize(place) == "miami")
+            if not before or not around:
+                places.append(place)
+            before = areas
+    return places
 
 
 def areas_for(place: str) -> set[str]:
-    """Return the catalogue areas meant by a place name, or an empty set if it is unknown.
+    """Return the catalog areas meant by a place name, or an empty set if it is unknown.
 
-    "Miami" means the neighbourhoods inside the city, "Miami Beach" includes South Beach, and
+    "Miami" means the neighborhoods inside the city, "Miami Beach" includes South Beach, and
     "South Florida" means everything.
     """
-    name = normalise(place)
+    name = normalize(place)
     name = _ALIASES.get(name, name)
     if name in _WIDE_AREAS:
-        return set(CATALOGUE_AREAS)
+        return set(CATALOG_AREAS)
     return {
         area
-        for area, (city, county) in CATALOGUE_AREAS.items()
+        for area, (city, county) in CATALOG_AREAS.items()
         if name
-        in (normalise(area), normalise(city), normalise(county), f"{normalise(county)} county")
+        in (normalize(area), normalize(city), normalize(county), f"{normalize(county)} county")
     }
 
 
 def city_and_state(place: str) -> tuple[str, str | None]:
-    """Split "Austin, TX" and turn a known neighbourhood into its city.
+    """Split "Austin, TX" and turn a known neighborhood into its city.
 
-    External APIs know cities, not neighbourhoods, so "Brickell" becomes ("Miami", "FL").
+    External APIs know cities, not neighborhoods, so "Brickell" becomes ("Miami", "FL").
     """
     match = re.match(r"^(.*?)\s*,\s*([A-Za-z]{2}|florida)$", place.strip(), re.IGNORECASE)
     text, state = (match[1], state_code(match[2])) if match else (place.strip(), None)
-    name = _ALIASES.get(normalise(text), normalise(text))
+    name = _ALIASES.get(normalize(text), normalize(text))
     if state in (None, "FL"):
-        for area, (city, _) in CATALOGUE_AREAS.items():
-            if name in (normalise(area), normalise(city)):
+        for area, (city, _) in CATALOG_AREAS.items():
+            if name in (normalize(area), normalize(city)):
                 return city, "FL"
     return text.title(), state
 

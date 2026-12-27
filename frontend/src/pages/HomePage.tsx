@@ -7,6 +7,7 @@ import SearchForm from '@/components/SearchForm';
 import { useApp } from '@/context/AppContext';
 import { useChat } from '@/context/ChatContext';
 import { api, codeOf } from '@/services/api';
+import { t } from '@/texts';
 import type { PropertyPage, SearchFilters, SortOrder } from '@/types/property';
 
 const PAGE = 24;
@@ -37,7 +38,7 @@ function readFilters(params: URLSearchParams): SearchFilters {
 }
 
 export default function HomePage() {
-  const { t, mode, checkHealth } = useApp();
+  const { mode, checkHealth } = useApp();
   const chat = useChat();
   const [params, setParams] = useSearchParams();
   const filters = useMemo(() => readFilters(params), [params]);

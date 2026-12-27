@@ -1,4 +1,4 @@
-export interface TimeSlot {
+interface TimeSlot {
   id: string;
   time: string;
   available: boolean;
@@ -7,7 +7,7 @@ export interface TimeSlot {
 export interface DaySlots {
   slots: TimeSlot[];
   timezone: string;
-  closedCode: string | null;
+  /** Every day with a free hour, until the end of the calendar. */
   nextOpenDays: string[];
 }
 

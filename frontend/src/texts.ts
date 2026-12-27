@@ -1,8 +1,6 @@
-export const en = {
-  locale: 'en-US',
+/** Everything that the interface says, in one place. */
+export const t = {
   title: 'Agentic Real Estate',
-  tagline: 'Rentals, with agents that help you choose',
-  language: 'Language',
 
   nav: { label: 'Pages', search: 'Search', visits: 'My visits' },
   footer: { dashboard: 'What the agents did', api: 'API reference' },
@@ -11,9 +9,9 @@ export const en = {
     loading: 'Loading...',
     retry: 'Try again',
     close: 'Close',
-    notInformed: 'not informed',
+    notSpecified: 'not specified',
     noPage: 'This page does not exist.',
-    backToSearch: 'Back to the search',
+    backToSearch: 'Back to search',
     and: 'and',
   },
 
@@ -21,7 +19,7 @@ export const en = {
     label: 'Source of the listings',
     mock: 'Demo',
     real: 'Live',
-    mockNotice: 'Demonstration: the listings are fictitious.',
+    mockNotice: 'Demo: the listings are fictitious.',
     realNotice: 'Real listings, from RentCast.',
     usage: (used: number, limit: number) => `${used} of ${limit} requests used this month.`,
     needsKey: 'Live listings need RENTCAST_API_KEY in the .env file',
@@ -41,40 +39,44 @@ export const en = {
     bedrooms: 'Bedrooms',
     bathrooms: 'Bathrooms',
     atLeast: (count: number) => `${count} or more`,
-    rent: 'Monthly rent (US$)',
+    rent: 'Monthly rent ($)',
     size: 'Size (sq ft)',
-    from: 'From',
-    to: 'Up to',
+    from: 'Min',
+    to: 'Max',
     pets: 'Pets',
-    dog: 'Accepts dogs',
-    cat: 'Accepts cats',
+    dog: 'Dogs allowed',
+    cat: 'Cats allowed',
     amenities: 'Amenities',
     more: 'More filters',
     search: 'Search',
     clear: 'Clear filters',
+    needs: {
+      place: 'Enter a city or neighborhood.',
+      number: 'Enter a number, zero or more.',
+    },
   },
 
   results: {
     count: (shown: number, total: number) =>
       total === 1 ? '1 listing' : `${shown} of ${total} listings`,
-    order: 'Order',
+    order: 'Sort by',
     cheapest: 'Lowest rent',
     largest: 'Largest',
     newest: 'Most recent',
     more: 'Show more',
-    none: 'No listing matches these filters',
+    none: 'No listings match these filters',
     noneHint: 'Remove one of them, or ask Alex which one is in the way.',
     chooseCity: 'Where do you want to live?',
     chooseCityHint:
-      'Each live search uses one request of your RentCast plan, so it starts only when you ask. Type the city and the state, for example Austin, TX.',
+      'Each live search uses one request of your RentCast plan, so it starts only when you ask. Enter the city and state, for example Austin, TX.',
     notChecked: (what: string) =>
-      `These listings say nothing about ${what}. Confirm it with the listing office.`,
+      `These listings say nothing about ${what}. Check with the listing office.`,
     unchecked: { amenities: 'amenities', pets: 'pets' } as Record<string, string>,
   },
 
   listing: {
     perMonth: 'a month',
-    noPrice: 'Rent not informed',
+    noPrice: 'Rent not specified',
     bedrooms: (count: number) =>
       count === 0 ? 'Studio' : count === 1 ? '1 bedroom' : `${count} bedrooms`,
     bathrooms: (count: number) => (count === 1 ? '1 bathroom' : `${count} bathrooms`),
@@ -97,20 +99,20 @@ export const en = {
     listed: 'Listed on',
     rooms: 'Rooms',
     amenities: 'Amenities',
-    description: 'What the advertiser says',
-    contact: 'Who published it',
-    map: 'See on the map',
+    description: 'Listing description',
+    contact: 'Listed by',
+    map: 'View on the map',
   },
 
   chat: {
     open: 'Talk to the agents',
-    roles: { Alex: 'finds listings', Emma: 'explains a listing', Mike: 'prepares visits' } as Record<
+    roles: { Alex: 'finds listings', Emma: 'explains listings', Mike: 'prepares visits' } as Record<
       string,
       string
     >,
-    placeholder: 'Write your message',
+    placeholder: 'Type your message',
     send: 'Send',
-    typing: 'Writing...',
+    typing: 'Typing...',
     restart: 'New conversation',
     you: 'You',
     handoff: (from: string, to: string) => `${from} passed the conversation to ${to}`,
@@ -121,22 +123,26 @@ export const en = {
     aboutAddress: (address: string) => `Tell me more about ${address}`,
     visitOption: (number: number) => `I want to visit option ${number}`,
     visitAddress: (address: string) => `I want to visit ${address}`,
-    openForm: 'Choose the day on the calendar',
+    openForm: 'Choose a day and time',
     expired: 'The earlier conversation expired. This is a new one.',
-    notice: 'Agents can make mistakes. Confirm the facts with the listing office.',
+    notice: 'Agents can make mistakes. Check the facts with the listing office.',
   },
 
   visit: {
     title: 'Visit request',
     day: 'Day',
     hour: 'Time',
-    zone: (zone: string) => `Local time of the property (${zone})`,
-    noHours: 'There is no free time on this day.',
-    nextDays: 'Next free days',
+    zone: (zone: string) => `Local time at the property (${zone})`,
+    noHours: 'There are no openings in the coming weeks.',
     name: 'Name',
     email: 'Email',
     phone: 'Phone',
     message: 'Message (optional)',
+    needs: {
+      name: 'Enter your name.',
+      email: 'Enter an email address, such as name@example.com.',
+      phone: 'Enter a phone number with the area code.',
+    },
     privacy: 'Your contact details are saved with the visit and are never sent to a language model.',
     send: 'Send request',
     sending: 'Sending...',
@@ -146,14 +152,14 @@ export const en = {
   visits: {
     title: 'My visits',
     lead: 'Visits requested in this browser.',
-    empty: 'You have not requested any visit yet.',
+    empty: 'You have not requested any visits yet.',
     notice:
       'This version does not notify the listing office. The request stays here until someone confirms it.',
     status: {
       pending: 'Waiting for confirmation',
       confirmed: 'Confirmed',
-      cancelled: 'Cancelled',
-      completed: 'Done',
+      cancelled: 'Canceled',
+      completed: 'Completed',
     },
     when: (day: string, hour: string) => `${day} at ${hour}`,
     calendar: 'Add to Google Calendar',
@@ -165,23 +171,20 @@ export const en = {
   },
 
   errors: {
-    network: 'The server did not answer. Check that it is running and try again.',
-    source_unavailable: 'The source of listings is not available now. Try again in a moment.',
+    network: 'The server did not respond. Check that it is running and try again.',
+    source_unavailable: 'The listings are not available right now. Try again in a moment.',
     unsupported_search:
-      'In live listings, search one city at a time and include the state, as in Austin, TX. Lofts and penthouses do not exist there as a type.',
+      'Live listings can be searched in one city at a time, with its state, as in Austin, TX. They have no separate type for lofts and penthouses.',
     listing_not_found: 'This listing is no longer available.',
     not_found: 'We could not find this.',
-    too_many_requests: 'Many messages in a short time. Wait a moment and try again.',
-    taken: 'Someone has just taken this time. Choose another one.',
+    too_many_requests: 'Too many messages in a short time. Wait a moment and try again.',
+    taken: 'Someone just took this time. Choose another one.',
     closed: 'There are no visits on this day.',
     past: 'This day is in the past.',
-    too_soon: 'This time is too soon. Visits need some hours of notice.',
+    too_soon: 'This time is too soon. Visits need a few hours of notice.',
     too_far: 'The calendar is not open yet for this day.',
-    not_offered: 'No visit starts at this time.',
+    not_offered: 'Visits do not start at this time.',
     invalid: 'Something is not valid. Check the fields and try again.',
     internal: 'Something went wrong here. Try again in a moment.',
   } as Record<string, string>,
 };
-
-/** Every language has exactly these texts. A missing one does not compile. */
-export type Texts = typeof en;

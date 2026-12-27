@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '@/context/AppContext';
 import { api, codeOf } from '@/services/api';
 import { recall, remember } from '@/services/browser';
+import { t } from '@/texts';
 import type {
   Action,
   AgentMessage,
@@ -17,11 +18,6 @@ const SPEAKERS: Record<AgentName, string> = {
   search_agent: 'Alex',
   property_agent: 'Emma',
   scheduling_agent: 'Mike',
-};
-const MODE_OF: Record<AgentName, AgentMode> = {
-  search_agent: 'general',
-  property_agent: 'details',
-  scheduling_agent: 'schedule',
 };
 
 /** One line on the screen. */
@@ -83,16 +79,15 @@ function replyLine(reply: ChatReply): Line {
 
 /** Keeps the conversation while the customer moves between pages. */
 export function ChatProvider({ children }: { children: ReactNode }) {
-  const { language, mode, t } = useApp();
+  const { mode } = useApp();
   const [isOpen, setOpen] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
   const [current, setCurrent] = useState<ChatReply | null>(null);
   const [busy, setBusy] = useState(false);
   const [expired, setExpired] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
-  const spokenLanguage = useRef(language);
 
-  const saved = `chat-${mode}`;
+  const saved = `conversation-${mode}`;
   const talking = lines.some((line) => line.speaker === null);
 
   async function run(work: () => Promise<void>): Promise<void> {
@@ -109,8 +104,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   async function begin(agentMode: AgentMode, propertyId?: string): Promise<ChatReply> {
     if (current) void api.endChat(current.sessionId).catch(() => undefined);
-    spokenLanguage.current = language;
-    const reply = await api.startChat(mode, { agentMode, propertyId, language });
+    const reply = await api.startChat(mode, { agentMode, propertyId });
     remember(saved, reply.sessionId, 'sessionStorage');
     setCurrent(reply);
     return reply;
@@ -184,12 +178,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (isOpen && !current && !busy && !failure) start('general');
   }, [isOpen, current, busy, failure]);
-
-  // While there is only the welcome, it follows the language of the page
-  useEffect(() => {
-    if (!current || talking || busy || spokenLanguage.current === language) return;
-    start(MODE_OF[current.message.agent ?? 'search_agent'], current.selected?.id);
-  }, [language]);
 
   return (
     <ChatContext.Provider

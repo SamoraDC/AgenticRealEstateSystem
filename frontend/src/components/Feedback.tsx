@@ -1,9 +1,8 @@
 import { AlertCircle, Loader2 } from 'lucide-react';
 import { Component, type ReactNode } from 'react';
-import { useApp } from '@/context/AppContext';
+import { t } from '@/texts';
 
 export function Loading() {
-  const { t } = useApp();
   return (
     <p role="status" className="flex items-center justify-center gap-3 py-16 text-secondary-600">
       <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
@@ -26,9 +25,8 @@ export class Boundary extends Component<{ children: ReactNode }, { broken: boole
   }
 }
 
-/** A failure in the language of the page, and a way out of it. */
+/** A failure in plain words, and a way out of it. */
 export function Problem({ code, onRetry }: { code: string; onRetry?: () => void }) {
-  const { t } = useApp();
   return (
     <div
       role="alert"

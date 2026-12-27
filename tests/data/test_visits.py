@@ -4,7 +4,7 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 
-from app.data import Database, LocalCatalogue, VisitBook, VisitProblem
+from app.data import Database, LocalCatalog, VisitBook, VisitProblem
 from app.data.visits import us_holidays
 from app.models import AppointmentRequest
 from tests.support import NOW, settings
@@ -14,7 +14,7 @@ MONDAY = date(2026, 12, 28)
 
 @pytest.fixture
 async def listing():
-    return await LocalCatalogue().get("prop_001")
+    return await LocalCatalog().get("prop_001")
 
 
 @pytest.fixture
@@ -31,8 +31,8 @@ def request(day: date = MONDAY, at: str = "10:00", **values) -> AppointmentReque
     return AppointmentRequest(
         **{
             "property_id": "prop_001",
-            "client_name": "Ana Silva",
-            "client_email": "ana@example.com",
+            "client_name": "Jane Smith",
+            "client_email": "jane@example.com",
             "client_phone": "+1 305 555 0100",
             "preferred_date": day,
             "preferred_time": at,
@@ -75,15 +75,16 @@ def test_an_hour_belongs_to_one_visit(book, listing) -> None:
     assert visit.status == "pending"
     assert visit.timezone == "America/New_York"
     with pytest.raises(VisitProblem) as problem:
-        book.book(listing, request(client_name="Outra Pessoa"))
+        book.book(listing, request(client_name="Another Person"))
     assert problem.value.code == "taken"
+    assert str(problem.value) == "10:00 AM on Monday, December 28 is already taken."
     book.cancel(visit.id)
     assert book.book(listing, request()).id != visit.id
 
 
 async def test_other_listings_keep_the_same_hour_free(book, listing) -> None:
     book.book(listing, request())
-    other = await LocalCatalogue().get("prop_002")
+    other = await LocalCatalog().get("prop_002")
     assert book.book(other, request(property_id="prop_002")).status == "pending"
 
 
@@ -114,7 +115,7 @@ def test_holidays_on_a_weekend_move_to_a_weekday() -> None:
 @pytest.mark.parametrize(
     "values",
     [
-        {"client_email": "ana@"},
+        {"client_email": "jane@"},
         {"client_phone": "call me"},
         {"client_name": " "},
         {"preferred_date": "2026-02-31"},

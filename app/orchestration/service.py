@@ -16,7 +16,7 @@ from app.data import Database, DataSourceUnavailable, PropertySource, VisitBook
 from app.llm import OFFLINE, ModelChain, recorded_calls
 from app.models import Appointment, Property
 from app.models.base import ApiModel
-from app.nlu import Language, follow_language
+from app.nlu import parse_offer
 from app.texts.replies import suggestions, visit_sent, welcome
 from app.tools.search import PAGE
 from config import Settings
@@ -57,7 +57,6 @@ class ChatReply(ApiModel):
     """Everything the interface needs to draw after a message."""
 
     session_id: str
-    language: Language
     message: Message
     agent_name: str
     handoffs: list[HandoffInfo] = Field(default_factory=list)
@@ -98,7 +97,6 @@ class ChatService:
         self,
         *,
         mode: DataMode,
-        language: Language = "en",
         agent: AgentName = "search_agent",
         property_id: str | None = None,
     ) -> ChatReply:
@@ -108,12 +106,11 @@ class ChatService:
         state = ConversationState(
             session_id=secrets.token_urlsafe(16),
             data_mode=mode,
-            language=language,
             active_agent=agent if listing else "search_agent",
             selected_id=listing.id if listing else None,
         )
         days = self.visits.next_open_days(listing, 3) if listing else []
-        text = welcome(state.active_agent, language, listing, days)
+        text = welcome(state.active_agent, listing, days)
         state.dialogue.append(Message(role="assistant", content=text, agent=state.active_agent))
         self.sessions.save(state)
         return await self._reply(state, source)
@@ -127,7 +124,6 @@ class ChatService:
                 await self._listing(source, action.property_id)
 
             message = redact(message.strip())
-            before.language = follow_language(message, before.language)
             trace = TurnTrace(session=hashlib.sha256(session_id.encode()).hexdigest()[:8])
             services = TurnServices(source, self.visits, self.chain, self.settings, trace)
             try:
@@ -153,7 +149,7 @@ class ChatService:
             state.select(visit.property_id)
             state.visit_ids.append(visit.id)
             state.visit_draft, state.active_agent = None, "scheduling_agent"
-            text = visit_sent(visit, state.language)
+            text = visit_sent(visit)
             state.dialogue.append(Message(role="assistant", content=text, agent="scheduling_agent"))
             self.sessions.save(state)
 
@@ -187,12 +183,22 @@ class ChatService:
             raise ListingNotFound
         return listing
 
-    def _free_times(self, listing: Property) -> list[tuple[date, time]]:
-        """Return one free hour in each of the next open days, to suggest them."""
+    def _times_to_suggest(
+        self, state: ConversationState, listing: Property
+    ) -> list[tuple[date, time]]:
+        """Return the times of the last answer, or else one free hour in each of the next days."""
+
+        def free(day: date) -> list[time]:
+            slots = self.visits.slots(listing, day)
+            return [time.fromisoformat(slot.time) for slot in slots if slot.available]
+
+        offer = parse_offer(state.dialogue[-1].content, self.visits.now(listing).date())
+        if offered := [(day, at) for day, at in offer if at in free(day)]:
+            return offered[:3]
         found = []
         for position, day in enumerate(self.visits.next_open_days(listing, 3)):
-            free = [slot.time for slot in self.visits.slots(listing, day) if slot.available]
-            found.append((day, time.fromisoformat(free[(position * 3) % len(free)])))
+            hours = free(day)
+            found.append((day, hours[(position * 3) % len(hours)]))
         return found
 
     async def _reply(
@@ -215,7 +221,6 @@ class ChatService:
         by_model = trace is not None and trace.answered_by not in (None, OFFLINE)
         return ChatReply(
             session_id=state.session_id,
-            language=state.language,
             message=state.dialogue[-1],
             agent_name=DISPLAY_NAMES[state.active_agent],
             handoffs=[
@@ -228,7 +233,7 @@ class ChatService:
             visit_draft=state.visit_draft,
             suggestions=suggestions(
                 state,
-                self._free_times(visiting) if visiting else [],
+                self._times_to_suggest(state, visiting) if visiting else [],
                 requested=any(
                     visit.property_id == state.selected_id and visit.status == "pending"
                     for visit in requested

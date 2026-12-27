@@ -79,7 +79,7 @@ async def test_live_listings_are_never_replaced_by_fictitious_ones(client) -> No
 async def test_details(client) -> None:
     listing = (await client.get("/api/properties/prop_010")).json()["data"]
     assert listing["id"] == "prop_010"
-    assert listing["source"] == "catalogue"
+    assert listing["source"] == "catalog"
     missing = await client.get("/api/properties/nope")
     assert missing.status_code == 404
     assert missing.json()["code"] == "listing_not_found"

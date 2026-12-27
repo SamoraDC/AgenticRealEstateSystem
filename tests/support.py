@@ -17,7 +17,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from app.data import Database, LocalCatalogue, PropertySource, VisitBook
+from app.data import Database, LocalCatalog, PropertySource, VisitBook
 from app.llm import HealthBoard, ModelChain
 from app.models import Property
 from app.orchestration.service import ChatReply, ChatService
@@ -34,7 +34,7 @@ def call(tool: str, **arguments: Any) -> ToolCallPart:
     return ToolCallPart(tool, arguments)
 
 
-# The search of "2 quartos em Brickell até 6 mil"
+# The search of "2 bedrooms in Brickell up to 6k"
 BRICKELL = call(
     "search_properties", city="Brickell", min_bedrooms=2, max_bedrooms=2, max_price=6000
 )
@@ -82,8 +82,8 @@ class Script:
         return prompts[-1]
 
 
-class QuietCatalogue(LocalCatalogue):
-    """The catalogue as RentCast would publish it: no amenities and no pet rules."""
+class QuietCatalog(LocalCatalog):
+    """The catalog as RentCast would publish it: no amenities and no pet rules."""
 
     @cached_property
     def _listings(self) -> dict[str, Property]:
@@ -107,7 +107,7 @@ def service(
     config = settings(**values)
     database = Database(":memory:")
     models = [(f"test:{i}", script.model) for i, script in enumerate(scripts, 1)]
-    listings = source or LocalCatalogue()
+    listings = source or LocalCatalog()
     return ChatService(
         config,
         database,
@@ -119,7 +119,7 @@ def service(
 
 async def say(chat: ChatService, *messages: str, **start: Any) -> ChatReply:
     """Open a conversation, send the messages and return the last reply."""
-    reply = await chat.start(mode="mock", language=start.pop("language", "pt"), **start)
+    reply = await chat.start(mode="mock", **start)
     for message in messages:
         reply = await chat.chat(reply.session_id, message)
     return reply

@@ -20,7 +20,7 @@ async def look_up_result(ctx: Context, result_number: int) -> str:
             call.result = "no such result"
             raise ModelRetry(f"There is no result {result_number} on screen.")
         call.result = listing.formatted_address
-        return facts.full(listing, deps.visits.now(listing).date(), deps.state.language)
+        return facts.full(listing, deps.visits.now(listing).date())
 
 
 property_agent = make_agent("property_agent", tools=[look_up_result])

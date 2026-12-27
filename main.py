@@ -1,4 +1,4 @@
-"""Talk to the agents in the terminal: ``uv run python main.py --language pt``."""
+"""Talk to the agents in the terminal: ``uv run python main.py --trace``."""
 
 import argparse
 import asyncio
@@ -6,19 +6,17 @@ import logging
 import sys
 
 from app.data import DataSourceError
-from app.nlu import LANGUAGES
 from app.orchestration.service import ChatReply, ChatService
 from app.services import open_services
 from config import get_settings
 
-_LEAVE = {"exit", "quit", "sair", "salir"}
+_LEAVE = {"exit", "quit"}
 
 
 def _arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Talk to the rental agents in the terminal.")
-    parser.add_argument("--language", choices=LANGUAGES, default="en")
     parser.add_argument(
-        "--mode", choices=("mock", "real"), help="mock is the local catalogue, real is RentCast"
+        "--mode", choices=("mock", "real"), help="mock is the local catalog, real is RentCast"
     )
     parser.add_argument("--trace", action="store_true", help="show how each answer was made")
     return parser.parse_args()
@@ -30,7 +28,7 @@ def _show(reply: ChatReply) -> None:
     print(f"{reply.agent_name}: {reply.message.content}")
     for card in reply.results:
         home = card.listing
-        price = f"$ {home.price:,}" if home.price else "price not informed"
+        price = f"${home.price:,}" if home.price else "rent not specified"
         print(f"  {card.number}. {home.property_type}, {home.formatted_address}: {price}")
     if reply.suggestions:
         print(f"  ({' | '.join(reply.suggestions)})")
@@ -52,8 +50,7 @@ async def _talk(arguments: argparse.Namespace) -> int:
     async with open_services(settings) as services:
         chat = services.chat
         try:
-            mode = arguments.mode or settings.data_mode
-            reply = await chat.start(mode=mode, language=arguments.language)
+            reply = await chat.start(mode=arguments.mode or settings.data_mode)
         except DataSourceError as error:
             print(error, file=sys.stderr)
             return 1

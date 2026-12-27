@@ -1,9 +1,9 @@
-"""Listings and filters written for a model: compact, in English, with gaps made explicit.
+"""Listings and filters written for a model: compact, and with gaps made explicit.
 
-Sizes, types and amenities come in the unit and in the words of the customer, the same ones that the
-cards on the screen use, so that the model converts and translates nothing.
+Sizes, types and amenities are written as in the cards on the screen, so that the model and the
+page call everything by the same name.
 
-"not informed" matters as much as the facts. A model that sees a gap named can admit it, while a
+"not specified" matters as much as the facts. A model that sees a gap named can admit it, while a
 model that sees nothing tends to fill it.
 """
 
@@ -12,19 +12,9 @@ from datetime import date
 from statistics import median
 
 from app.models import Property, SearchCriteria
-from app.nlu import Language
-from app.texts.formats import (
-    AMENITIES,
-    PETS,
-    SQUARE_METRES_IN_A_FOOT,
-    TYPES,
-    UTILITIES,
-    Text,
-    area,
-    name,
-)
+from app.texts.formats import AMENITIES, PETS, TYPES, UTILITIES, area, name
 
-UNKNOWN = "not informed"
+UNKNOWN = "not specified"
 
 
 def usd(value: float | None) -> str:
@@ -44,53 +34,51 @@ def _rooms(count: float | None, name: str) -> str:
     return f"{count:g} {name}{'' if count == 1 else 's'}"
 
 
-def _names(table: dict[str, Text], codes: list[str] | None, language: Language) -> str:
+def _names(table: Mapping[str, str], codes: list[str] | None) -> str:
     if codes is None:
         return UNKNOWN
-    return ", ".join(name(table, code, language) for code in codes) or "none"
+    return ", ".join(name(table, code) for code in codes) or "none"
 
 
-def _pets(listing: Property, language: Language) -> str:
-    return _names(PETS, [listing.pet_policy] if listing.pet_policy else None, language)
+def _pets(listing: Property) -> str:
+    return _names(PETS, [listing.pet_policy] if listing.pet_policy else None)
 
 
-def _type(listing: Property, language: Language) -> str:
-    return name(TYPES, listing.property_type, language) if listing.property_type else UNKNOWN
+def _type(listing: Property) -> str:
+    return name(TYPES, listing.property_type) if listing.property_type else UNKNOWN
 
 
-def short(listing: Property, language: Language) -> str:
+def short(listing: Property) -> str:
     """Return the facts that let someone choose between listings, in one line."""
     parts = [
         listing.formatted_address,
         f"{usd(listing.price)}/month",
         _rooms(listing.bedrooms, "bedroom"),
         _rooms(listing.bathrooms, "bathroom"),
-        area(listing.square_footage, language) if listing.square_footage else f"size {UNKNOWN}",
-        f"type: {_type(listing, language)}",
-        f"pets: {_pets(listing, language)}",
-        f"amenities: {_names(AMENITIES, listing.amenities, language)}",
+        area(listing.square_footage) if listing.square_footage else f"size {UNKNOWN}",
+        f"type: {_type(listing)}",
+        f"pets: {_pets(listing)}",
+        f"amenities: {_names(AMENITIES, listing.amenities)}",
     ]
     return " | ".join(parts)
 
 
-def one_line(number: int, listing: Property, language: Language) -> str:
+def one_line(number: int, listing: Property) -> str:
     """Return a listing with the number that the customer sees."""
-    return f"{number}. {short(listing, language)}"
+    return f"{number}. {short(listing)}"
 
 
-def result_list(
-    ids: list[str], known: Mapping[str, Property], language: Language, first: int = 1
-) -> str:
+def result_list(ids: list[str], known: Mapping[str, Property], first: int = 1) -> str:
     """Return the numbered results. A listing that disappeared keeps its number."""
     return "\n".join(
-        one_line(number, known[key], language) if key in known else f"{number}. no longer available"
+        one_line(number, known[key]) if key in known else f"{number}. no longer available"
         for number, key in enumerate(ids[first - 1 :], first)
     )
 
 
-def full(listing: Property, today: date, language: Language) -> str:
+def full(listing: Property, today: date) -> str:
     """Return everything the source says about a listing, and what it does not say."""
-    size = area(listing.square_footage, language) if listing.square_footage else UNKNOWN
+    size = area(listing.square_footage) if listing.square_footage else UNKNOWN
     if listing.available_from is None:
         available = UNKNOWN
     elif listing.available_from <= today:
@@ -99,21 +87,17 @@ def full(listing: Property, today: date, language: Language) -> str:
         available = f"from {listing.available_from:%B %d, %Y}"
     each = ""
     if listing.price and listing.square_footage:
-        per_foot = listing.price / listing.square_footage
-        each = f" (${per_foot:.2f} per sq ft)"
-        if language != "en":
-            each = f" (${per_foot / SQUARE_METRES_IN_A_FOOT:.2f} per m²)"
+        each = f" (${listing.price / listing.square_footage:.2f} per sq ft)"
     lines = [
         f"Address: {listing.formatted_address}",
         f"Rent: {usd(listing.price)}/month{each}",
-        f"Type: {_type(listing, language)}",
+        f"Type: {_type(listing)}",
         f"Rooms: {_rooms(listing.bedrooms, 'bedroom')}, {_rooms(listing.bathrooms, 'bathroom')}",
         f"Size: {size}",
         f"Built in: {listing.year_built or UNKNOWN}",
-        f"Amenities: {_names(AMENITIES, listing.amenities, language)}",
-        f"Pets: {_pets(listing, language)}",
-        "Utilities included in the rent: "
-        f"{_names(UTILITIES, listing.utilities_included, language)}",
+        f"Amenities: {_names(AMENITIES, listing.amenities)}",
+        f"Pets: {_pets(listing)}",
+        f"Utilities included in the rent: {_names(UTILITIES, listing.utilities_included)}",
         f"Lease: {f'{listing.lease_months} months' if listing.lease_months else UNKNOWN}",
         f"Available: {available}",
         f"Days on the market: {UNKNOWN if listing.days_on_market is None else listing.days_on_market}",
@@ -137,11 +121,16 @@ def comparison(listing: Property, similar: list[Property]) -> str:
     rents = [other.price for other in similar if other.price is not None]
     if listing.price is None or len(rents) < 3:
         return "Price comparison: not enough similar listings"
+    middle = median(rents)
+    side = "below" if listing.price < middle else "above" if listing.price > middle else "at"
     cheaper = sum(rent < listing.price for rent in rents)
+    more = sum(rent > listing.price for rent in rents)
+    # Weak models draw the wrong conclusion from the numbers alone, so it is written here.
     return (
-        f"Price comparison: {len(rents)} other listings of the same type and bedrooms in "
-        f"{listing.city} cost from {usd(min(rents))} to {usd(max(rents))}, "
-        f"median {usd(median(rents))}. {cheaper} of them are cheaper than this one."
+        f"Price comparison: {len(rents)} other listings of the same type and number of bedrooms in "
+        f"{listing.city} rent for {usd(min(rents))} to {usd(max(rents))}/month, median "
+        f"{usd(middle)}/month. At {usd(listing.price)}/month this one is {side} the median "
+        f"(cheaper listings: {cheaper}, more expensive: {more})."
     )
 
 

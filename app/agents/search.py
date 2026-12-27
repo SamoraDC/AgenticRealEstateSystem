@@ -4,30 +4,30 @@ from pydantic_ai import ModelRetry
 
 from app.data import DataSourceError
 from app.models import SearchCriteria
-from app.nlu import Language
+from app.nlu import parse_search, read_intent
 from app.tools import SearchReport, SearchRequest, correct, run_search
 
 from . import facts
 from .base import Context, Outcome, make_agent
 
 
-def describe(report: SearchReport, corrected: SearchCriteria, language: Language) -> str:
+def describe(report: SearchReport, corrected: SearchCriteria) -> str:
     """Write the result of a search for the model, with the filters that it had misread."""
     if not corrected.active():
-        return _result(report, language)
+        return _result(report)
     return (
         f"Corrected by the message: {facts.filters(corrected)}. If the customer did not ask for "
-        f'it, search again with "remove".\n{_result(report, language)}'
+        f'it, search again with "remove".\n{_result(report)}'
     )
 
 
-def _result(report: SearchReport, language: Language) -> str:
+def _result(report: SearchReport) -> str:
     applied, unchecked = report.by_evidence()
     used = facts.filters(applied)
     if report.total == 0:
         lines = [f"No listing matches. Filters: {used}."]
         if report.known_areas:
-            lines.append(f"The catalogue only covers: {', '.join(report.known_areas)}.")
+            lines.append(f"The catalog only covers: {', '.join(report.known_areas)}.")
         if report.without_filter:
             counts = ", ".join(f"{name}: {n}" for name, n in report.without_filter.items())
             lines.append(f"Listings found by dropping one filter: {counts}.")
@@ -42,10 +42,7 @@ def _result(report: SearchReport, language: Language) -> str:
     lines = [
         f"{report.total} listings match. Filters: {used}.",
         f"Now on screen, {report.order} first:",
-        *(
-            facts.one_line(n, p, language)
-            for n, p in enumerate(report.listings, report.first_number)
-        ),
+        *(facts.one_line(n, p) for n, p in enumerate(report.listings, report.first_number)),
     ]
     if report.total > report.last_number:
         lines.append(f"{report.total - report.last_number} more can be shown.")
@@ -74,28 +71,31 @@ async def search_properties(ctx: Context, request: SearchRequest) -> str:
             call.result = "invalid filters"
             raise ModelRetry(f"Invalid filters: {error}") from error
         call.result = f"{report.total} found, {len(report.listings)} shown"
-    return describe(report, corrected, deps.state.language)
+    return describe(report, corrected)
 
 
-search_agent = make_agent("search_agent", tools=[search_properties])
+def search_first(ctx: Context, output: Outcome) -> Outcome:
+    """Refuse a text when the message asked for a search and none was made.
 
-
-@search_agent.output_validator
-def save_the_filters(ctx: Context, output: Outcome) -> Outcome:
-    """Refuse a text that comments on a new filter without searching.
-
-    "Both fit your budget" may be true for the listings on screen, but a budget that is not saved
-    is forgotten in the next search. A question, such as "is there a pool?", deserves a text.
+    Free models announce "I found 15 condos" without looking for them. They also comment on a new
+    budget without saving it, and then the next search forgets it.
     """
-    deps = ctx.deps
+    deps, message = ctx.deps, ctx.deps.message
     searched = any(call.name == "search_properties" for call in deps.trace.tool_calls)
-    if searched or not isinstance(output, str) or "?" in deps.message:
+    if searched or not isinstance(output, str):
         return output
-    _, stated = correct(deps.state.criteria, SearchRequest(), deps.message)
-    if not stated.active():
+    # With nothing to search for, as in "I need a place near my work", a question is welcome.
+    if read_intent(message) == "search" and (parse_search(message) or deps.state.result_ids):
+        deps.trace.guardrails.append("search")
+        raise ModelRetry("The customer asked for listings. Call search_properties.")
+    _, stated = correct(deps.state.criteria, SearchRequest(), message)
+    if not stated.active() or "?" in message:  # "is there a pool?" deserves a text
         return output
     deps.trace.guardrails.append("filters")
     raise ModelRetry(
         "The customer has just given filters that are not in use: "
         f"{facts.filters(stated)}. Call search_properties."
     )
+
+
+search_agent = make_agent("search_agent", tools=[search_properties], checks=[search_first])

@@ -1,12 +1,19 @@
 # Agentic Real Estate System
 
 Three agents help people rent a home in the United States, in a single conversation. Alex searches
-listings, Emma explains one of them and Mike prepares the visit. The customer writes in Portuguese,
-English or Spanish and never has to choose who to talk to.
+listings, Emma explains one of them and Mike prepares the visit. The customer writes in plain
+English and never has to choose who to talk to.
+
+It works on a problem that costs leasing offices money: people ask about a home, and nobody is there
+to answer. [Propmodo](https://propmodo.com/what-the-research-on-lead-conversion-tells-us-about-ais-role-in-leasing/),
+a real estate publication, reports that nearly half of the calls to leasing offices go unanswered,
+and that the chance of converting a lead falls by 65 to 80 percent after the first hour. Here the
+answer comes in about a second at any time of the day, what the person wants becomes a search, and
+the conversation ends in a visit request with a day, a time and contact details.
 
 The project is designed around free model plans. A message usually costs one or two model calls,
 several providers take turns as their quotas end, and when none is available the agents keep
-working with rules. Without any key you can already search the demo catalogue, ask about a listing
+working with rules. Without any key you can already search the demo catalog, ask about a listing
 and request a visit.
 
 It is built with LangGraph (the graph), PydanticAI (the agents and their tools), FastAPI, SQLite
@@ -31,7 +38,7 @@ installs uv if it is missing.
 There is also a chat in the terminal, which can show how each answer was made:
 
 ```bash
-uv run python main.py --language pt --trace
+uv run python main.py --trace
 ```
 
 ## Free models
@@ -57,7 +64,7 @@ After you add the keys, play one conversation with each model. It goes from a se
 says, in the words of the provider, why a model did not answer:
 
 ```bash
-uv run python -m app.evals --only pt_search_to_visit --pause 5
+uv run python -m app.evals --only search_to_visit --pause 5
 ```
 
 Free plans have another price. Google
@@ -87,18 +94,18 @@ filters in use, the numbers of the results on screen, the chosen listing and the
 Whoever acts next reads the facts again from the source, so a price cannot change on the way from
 one agent to another.
 
-The router is code, not a model. A click says what the customer wants, rules recognise requests
+The router is code, not a model. A click says what the customer wants, rules recognize requests
 that leave no doubt ("I want to visit option 2"), and otherwise the current agent stays and may
 pass the message to a colleague. Each agent receives only the facts that its job needs, and code
-checks the answer before the customer sees it: amounts that nobody gave, visits announced as
-confirmed, comments on safety that US housing rules forbid.
+checks the answer before the customer sees it: amounts that nobody gave, results announced without
+a search, visits announced as confirmed, comments on safety that US housing rules forbid.
 
 The reasons behind these choices, and what was left out, are in
 [docs/architecture](docs/architecture/README.md).
 
 ## Listings
 
-`DATA_MODE=mock` uses a catalogue with 223 fictitious homes in the Miami area. `DATA_MODE=real`
+`DATA_MODE=mock` uses a catalog with 223 fictitious homes in the Miami area. `DATA_MODE=real`
 uses [RentCast](https://www.rentcast.io/api), which covers the whole United States. Its free plan
 has 50 requests a month and charges for each extra one, so the application counts the requests,
 stops at `RENTCAST_MONTHLY_LIMIT` and answers narrower searches from what it already downloaded.
@@ -137,9 +144,8 @@ uv run python -m app.evals --model groq:openai/gpt-oss-120b --only search
 ```
 
 The tests replace the models with scripts, so they check the harness and not the intelligence of a
-model. For that there is `app.evals`: conversations in three languages judged by their outcome
-(were the filters right, was the right listing chosen, was the visit left ready), never by the
-words of the answer. An answer written by the rules counts as a failure of the model. Run it with
+model. For that there is `app.evals`: whole conversations judged by their outcome (were the filters
+right, was the right listing chosen, was the visit left ready), never by the words of the answer. An answer written by the rules counts as a failure of the model. Run it with
 your keys before you change the order of the models or the instructions of an agent. It respects the
 limits per minute, so the twelve conversations take about ten minutes.
 
@@ -158,11 +164,11 @@ app/
   agents/          instructions, tools, context and guardrails of Alex, Emma and Mike
   orchestration/   router, graph, shared state, sessions and traces
   llm/             free providers, their order and their rests
-  nlu/             dates, filters, intents and languages read without a model
+  nlu/             dates, filters and intents read without a model
   offline/         answers written by rules when no model is available
   tools/           search, visits and handoffs, used by models and by rules
-  data/            catalogue, RentCast, visits and SQLite
-  texts/           sentences and labels in three languages, shared with the interface
+  data/            catalog, RentCast, visits and SQLite
+  texts/           sentences written by code, and labels shared with the interface
   api/             routes, errors, limits and dashboard
   evals/           scenarios and the runner
 config/            settings read from .env
@@ -177,9 +183,6 @@ tests/             the same folders as app/
 - Limits per client, locks and the rests of the models live in memory. Run a single worker, or
   move them to a shared store first.
 - Contact details of the visits are stored in `data/app.db`. Protect and back up this file.
-
-`docs/archive` keeps the documents of the first version. They describe modules that no longer
-exist and are there only as history.
 
 ## License
 

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
-from app.nlu import Language, detect_language, plain
+from app.nlu import in_english, plain
 from app.texts.formats import month_day
 
 Rule = Literal["leak", "amount", "booking", "fair_housing", "language"]
@@ -48,23 +48,19 @@ def redact(text: str) -> str:
 _MARKDOWN = re.compile(r"\*\*|__|`|^#{1,6}\s+", re.MULTILINE)
 
 
-def tidy(reply: str, language: Language) -> str:
-    """Remove what the chat shows as it is: Markdown, long dashes and dates written for the tools.
-
-    Every rent is in US dollars, but small models write "R$" when they answer in Portuguese.
-    """
+def tidy(reply: str) -> str:
+    """Remove what the chat shows as it is: Markdown, long dashes and dates written for the tools."""
     reply = _MARKDOWN.sub("", reply).replace("\N{NON-BREAKING HYPHEN}", "-")
     reply = re.sub(r"^[ \t]*[*•][ \t]+", "- ", reply, flags=re.MULTILINE)
     reply = re.sub(r"\s*\N{EM DASH}\s*", ", ", reply)
     reply = re.sub(r"\s+\N{EN DASH}\s+(?!\d)", ", ", reply)  # "9:00 - 12:00" keeps its dash
-    reply = re.sub(r"\bR\$\s?", "US$ ", reply)
-    reply = _DATE.sub(lambda match: _in_words(match[0], language), reply)
+    reply = _DATE.sub(lambda match: _in_words(match[0]), reply)
     return re.sub(r"\n{3,}", "\n\n", reply).strip()
 
 
-def _in_words(iso_date: str, language: Language) -> str:
+def _in_words(iso_date: str) -> str:
     try:
-        return month_day(date.fromisoformat(iso_date), language)
+        return month_day(date.fromisoformat(iso_date))
     except ValueError:
         return iso_date
 
@@ -77,31 +73,21 @@ _INTERNAL = re.compile(
 
 # Amounts of money
 
-_NUMBER = r"\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d+)?"
-_THOUSAND = r"\s?(?:k\b|mil\b|thousand\b)"
+_NUMBER = r"\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d+)?"
+_THOUSAND = r"\s?(?:k|thousand|grand)\b"
 _MONEY = re.compile(
     rf"(?:us)?\$\s?(?P<a>{_NUMBER})(?P<ak>{_THOUSAND})?"
-    rf"|\b(?P<b>{_NUMBER})(?P<bk>{_THOUSAND})?\s?(?:dollars|dolares|usd)\b"
+    rf"|\b(?P<b>{_NUMBER})(?P<bk>{_THOUSAND})?\s?(?:dollars|usd)\b"
 )
 _ANY_NUMBER = re.compile(rf"(?<![\w.,-])(?P<a>{_NUMBER})(?P<ak>{_THOUSAND})?")
-_ABOUT = re.compile(
-    r"(?:about|around|roughly|nearly|almost|approximately|~|cerca de|em torno de|por volta de|"
-    r"aproximadamente|quase|uns|alrededor de|unos|casi)\s*$"
-)
+_ABOUT = re.compile(r"(?:about|around|roughly|nearly|almost|approximately|~)\s*$")
 _COMPARED = re.compile(
-    r"\b(?:less|more|cheaper|below|above|under|over|difference|save|saving|menos|mais|barato|"
-    r"abaixo|acima|diferenca|economi\w+|mas|debajo|encima|diferencia|ahorr\w+)\b"
+    r"\b(?:less|more|cheaper|lower|higher|below|above|under|over|difference|sav(?:e|es|ing|ings))\b"
 )
 
 
 def _value(digits: str, thousand: str | None) -> float:
-    if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", digits):
-        value = float(re.sub(r"[.,]", "", digits))
-    elif match := re.fullmatch(r"(\d{1,3}(?:[.,]\d{3})+)[.,](\d{1,2})", digits):
-        value = float(re.sub(r"[.,]", "", match[1]) + "." + match[2])
-    else:
-        value = float(digits.replace(",", "."))
-    return value * 1000 if thousand else value
+    return float(digits.replace(",", "")) * (1000 if thousand else 1)
 
 
 def _numbers(text: str) -> set[float]:
@@ -142,36 +128,22 @@ def unknown_amounts(reply: str, seen: str) -> list[str]:
 # Claims that must not be made
 
 _SENTENCE = re.compile(r"[.!?;\n]+")
-_DENIED = re.compile(
-    r"\b(?:nao|nem|sem|ainda|not|no|cannot|can'?t|isn'?t|won'?t|until|only|once|after|when|before|"
-    r"so|somente|apenas|depois|apos|quando|assim que|antes|solo|solamente|cuando|despues|hasta|"
-    r"todavia|ni|if|se|si)\b"
-)
+_DENIED = re.compile(r"\b(?:not|no|never|cannot|\w+n't|until|only|once|after|when|before|if)\b")
+_DONE = r"(?:booked|confirmed|scheduled|reserved)"
 _BOOKED = re.compile(
-    r"\b(?:visit|tour|viewing|appointment) (?:is|has been|was) (?:now )?"
-    r"(?:booked|confirmed|scheduled)\b"
-    r"|\bi(?:'ve| have) (?:booked|scheduled|confirmed|reserved)\b"
-    r"|\byou(?:'re| are) (?:all set|booked|confirmed)\b"
-    r"|\bvisita (?:ja )?(?:esta|foi|ficou|fica) (?:marcada|agendada|confirmada|reservada)\b"
-    r"|\bvisita (?:marcada|agendada|confirmada|reservada|programada)\b"
-    r"|\b(?:agendei|marquei|reservei|confirmei)\b"
-    r"|\bvisita (?:ya )?(?:esta|ha sido|fue|quedo|queda) (?:agendada|confirmada|programada|reservada)\b"
-    r"|\bhe (?:agendado|programado|reservado|confirmado)\b"
+    r"\b(?:visit|tour|viewing|appointment)(?:'s| is| has been| was) (?:now |already |all )?"
+    rf"(?:{_DONE}|set)\b"
+    rf"|\b(?:visit|tour|viewing|appointment) {_DONE}\b"
+    r"|\bi(?:'ve| have)? (?:just |already )?(?:booked|scheduled|reserved|"
+    r"confirmed (?:your|the|this) (?:visit|tour|viewing|appointment))\b"
+    r"|\byou(?:'re| are) (?:now |already )?(?:all set|booked|confirmed)\b"
 )
 _FAIR_HOUSING = re.compile(
-    r"\bsafe (?:and \w+ )?(?:area|neighbou?rhood|street|community|part of)\b"
+    r"\bsafe (?:and \w+ )?(?:area|neighbou?rhood|street|community|place|part of)\b"
     r"|\b(?:area|neighbou?rhood|community|street) is (?:very |quite |really )?safe\b"
     r"|\blow(?:er)?[- ]crime\b|\bcrime rates?\b|\bfamily[- ]friendly\b"
     r"|\b(?:perfect|ideal|great|good) for (?:a )?(?:famil\w+|couples?|singles|students|retirees)\b"
     r"|\b(?:good|great|excellent|top[- ]rated) schools?\b"
-    r"|\b(?:bairro|regiao|rua|area|vizinhanca) (?:e |muito |bem |bastante )*(?:segur[oa]|tranquil[oa] e segur[oa])\b"
-    r"|\bbaix[oa] (?:criminalidade|indice de crimes?)\b"
-    r"|\b(?:perfeito|perfeita|ideal|otimo|otima|bom|boa) para (?:uma )?(?:familias?|casais|casal|solteiros|estudantes|aposentados)\b"
-    r"|\b(?:boas|otimas|excelentes) escolas\b"
-    r"|\b(?:barrio|zona|calle|area) (?:es |muy |bastante )*segur[oa]\b"
-    r"|\bbaja criminalidad\b"
-    r"|\b(?:perfecto|perfecta|ideal|excelente) para (?:una )?(?:familias?|parejas?|solteros|estudiantes|jubilados)\b"
-    r"|\b(?:buenas|excelentes) escuelas\b"
 )
 
 
@@ -183,10 +155,7 @@ def _claims(reply: str, claim: re.Pattern[str]) -> bool:
     )
 
 
-_NAMES = {"en": "English", "pt": "Brazilian Portuguese", "es": "Spanish"}
-
-
-def review(reply: str, *, seen: str, language: Language) -> Problem | None:
+def review(reply: str, *, seen: str) -> Problem | None:
     """Return the first broken rule of an answer, or None if it can be sent."""
     if _INTERNAL.search(reply):
         return Problem("leak", "Do not mention tools, tags or internal names. Rewrite the answer.")
@@ -207,6 +176,6 @@ def review(reply: str, *, seen: str, language: Language) -> Problem | None:
             "fair_housing",
             "Do not rate safety, crime or schools, and do not say who the home suits. Rewrite it.",
         )
-    if (found := detect_language(reply)) and found != language:
-        return Problem("language", f"Write the same answer in {_NAMES[language]}.")
+    if not in_english(reply):
+        return Problem("language", "Write the same answer in English.")
     return None

@@ -1,128 +1,93 @@
-"""Reads dates and times such as "terça às 14h", "tomorrow morning" or "el 5 de enero"."""
+"""Reads dates and times such as "Tuesday at 2pm", "tomorrow morning" or "January 5th"."""
 
 import re
 from datetime import date, time, timedelta
 
-from .language import COUNTED, Language, plain
+from .words import COUNTED, plain
 
-# "A segunda opção" is the second option and "quinta avenida" is a street, not Monday and Thursday.
-_ORDINAL_NOUNS = (
-    r"(?!\s+(?:opc\w+|casa|cobertura|vez|visita|rua|avenida|parte|semana|mais|melhor|"
-    r"d(?:a lista|elas|essas|estas))\b)"
+_WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+# "Sun" alone is left out, because "does it get sun in the afternoon?" is not about a day.
+WEEKDAY = (
+    r"(?:mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?|"
+    r"sunday)"
+)
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+MONTH = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
+    r"sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 )
 
-
-def _weekday(portuguese: str, others: str) -> str:
-    return rf"(?:\b(?:{portuguese}[- ]feira|{others})\b|(?<!\ba )\b{portuguese}\b(?!-){_ORDINAL_NOUNS})"
-
-
-_WEEKDAYS = [
-    _weekday("segunda", "monday|lunes"),
-    _weekday("terca", "tuesday|martes"),
-    _weekday("quarta", "wednesday|miercoles"),
-    _weekday("quinta", "thursday|jueves"),
-    _weekday("sexta", "friday|viernes"),
-    r"\b(?:sabado|saturday)\b",
-    r"\b(?:domingo|sunday)\b",
-]
-
-_MONTHS = [
-    "jan|january|janeiro|ene|enero",
-    "feb|february|fev|fevereiro|febrero",
-    "mar|march|marco|marzo",
-    "apr|april|abr|abril",
-    "may|mai|maio|mayo",
-    "jun|june|junho|junio",
-    "jul|july|julho|julio",
-    "aug|august|ago|agosto",
-    "sep|sept|september|set|setembro|septiembre",
-    "oct|october|out|outubro|octubre",
-    "nov|november|novembro|noviembre",
-    "dec|december|dez|dezembro|dic|diciembre",
-]
-_MONTH_NUMBER = {name: i for i, names in enumerate(_MONTHS, 1) for name in names.split("|")}
-_MONTH = "|".join(_MONTH_NUMBER)
-# "Check out 3 places" and "set 2 visits" are not October and September.
-_MONTH_FIRST = "|".join(name for name in _MONTH_NUMBER if name not in ("out", "set", "ago"))
-
-_HOURS_AFTER = r"\s*(?:[:h]|am\b|pm\b|d[ae] (?:la )?(?:manha|manana|tarde|noite|noche)\b)"
-_DAY = re.compile(
-    r"\b(?:dia\s+(\d{1,2})\b"
-    rf"|(?:el|the|on the)\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?!{COUNTED}))(?!{_HOURS_AFTER})"
-)
+_HOURS_AFTER = r"\s*(?::\d|am\b|pm\b|o'?clock|in the (?:morning|afternoon|evening))"
+_NOT_A_DAY = rf"\b(?!{COUNTED}|{_HOURS_AFTER})"
+_DAY_AND_MONTH = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of )?({MONTH})\b")
+_MONTH_AND_DAY = re.compile(rf"\b({MONTH})\.?\s+(?:the )?(\d{{1,2}})(?:st|nd|rd|th)?{_NOT_A_DAY}")
+_DAY = re.compile(rf"\b(?:the\s+(\d{{1,2}})(?:st|nd|rd|th)|on the\s+(\d{{1,2}})){_NOT_A_DAY}")
+_ON_WEEKDAY = re.compile(rf"\b({WEEKDAY})\b(?:,?\s+(\d{{1,2}}){_NOT_A_DAY})?")
 
 
-# The "no" of Spanish and English is also the Portuguese "in the", so it needs the next word.
-# "Why not Tuesday?" and "por que não terça?" propose a day.
+# "No, Tuesday" and "why not Tuesday?" propose a day. "No Tuesdays" and "not Tuesday" refuse it.
 _REFUSED = re.compile(
-    r"(?<!por que )(?<!porque )(?<!why )\b(?:nao|nunca|nem|exceto|except|excepto|salvo|not|never|"
-    r"cannot|(?:ca|wo|do|does|is|did|would)n'?t|(?<!mais ou )(?<!mas o )(?<!pelo )(?<!al )menos|"
-    r"no(?=\s*(?:$|[,.;!]|(?:puedo|pued[ae]|podemos|podre|podria|me|nos|quiero|queremos|se|va|es|"
-    r"estoy|estare|tengo|sirve|el|los|good|longer|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b)))\b"
+    r"(?<!why )\b(?:not|never|cannot|(?:ca|wo|do|does|is|did|would)n'?t|except|busy|unavailable|"
+    rf"no(?=\s*(?:$|[,.;!]|(?:good|longer|{WEEKDAY}s?)\b)))\b"
 )
 _CLAUSES = re.compile(
-    r"[,.;!](?:\s+|$)|(?<=\?)\s*|\b(?:mas|but|pero|porem|sino|so|somente|apenas|only|solo|instead|"
-    r"how about|what about|que tal|can you|can we|could you|could we|(?<!nao )pode ser|"
-    r"(?<!no )puede ser)\b"
+    r"[,.;!](?:\s+|$)|(?<=\?)\s*|\b(?:but|only|instead|how about|what about|"
+    r"(?:can|could) (?:you|we|it))\b"
 )
-_MOVED = re.compile(
-    r"\b(?:mudar|trocar|remarcar|transferir|change|move|switch|reschedule|cambiar|mover|"
-    r"reprogramar)\b.*?\b(?:para|pra|to|al)\b"
-)
+_MOVED = re.compile(r"\b(?:change|move|switch|reschedule)\b.*?\bto\b")
 
 
-# People dictate "às duas da tarde", "at ten" or "a las tres y media"
+# People dictate "at ten", "half past three" or "two in the afternoon"
 _HOUR_WORDS = {
-    word: str(hour)
-    for numbers in (
-        "uma duas tres quatro cinco seis sete oito nove dez onze doze",
-        "una dos tres cuatro cinco seis siete ocho nueve diez once doce",
-        "one two three four five six seven eight nine ten eleven twelve",
-    )
-    for hour, word in enumerate(numbers.split(), 1)
+    "one": "1",
+    "two": "2",
+    "three": "3",
+    "four": "4",
+    "five": "5",
+    "six": "6",
+    "seven": "7",
+    "eight": "8",
+    "nine": "9",
+    "ten": "10",
+    "eleven": "11",
+    "twelve": "12",
 }
 _WORD = "|".join(_HOUR_WORDS)
-_DAY_NAMES = (
-    r"segunda|terca|quarta|quinta|sexta|sabado|domingo|feira|amanha|hoje|lunes|martes|miercoles|"
-    r"jueves|viernes|manana|hoy|\w+day|tomorrow"
-)
-# "As duas" also means "both of them". It is an hour with the accent of "às" (written here as
-# "as_"), after the name of a day, or before a part of the day.
+# "In two days", "in a week" and "a week from Monday"
+_AHEAD = re.compile(rf"\bin (a|\d{{1,2}}|{_WORD}) (day|week)s?\b")
+_WEEKS_FROM = re.compile(rf"\b(a|\d{{1,2}}|{_WORD}) weeks? from\b")
+# "At one of the buildings" and "look at one tomorrow" count homes, so the words around matter.
 _HOUR_IN_WORDS = re.compile(
-    rf"(?P<lead>\b(?:as_|a las?|half past|(?:depois|antes|a partir) das|after|before|"
-    rf"(?:despues|antes|a partir) de las|"
-    rf"(?<!look )(?<!looking )at(?! once)|(?:{_DAY_NAMES}) as) )(?P<alone>{_WORD})"
-    r"(?=\s*(?:$|[,.;:!?)]|(?:thirty|e|y|and|ou|o|or|no|na|en|em|on|de|para|por|if|se|si|"
-    rf"{_DAY_NAMES})\b))"
-    rf"|\b(?P<word>{_WORD})(?=\s*(?:horas|hs?|hrs|o'?clock|am|pm|e meia|y media|thirty|"
-    r"(?:da|de la|in the) (?:manha|manana|morning|tarde|afternoon|evening|noite|noche))\b)"
+    r"(?P<lead>\b(?:half past|after|around|before|until|(?<!look )(?<!looking )at) )"
+    rf"(?P<alone>{_WORD})"
+    rf"(?=\s*(?:$|[,.;:!?)]|(?:thirty|and|or|on|if|today|tomorrow|{WEEKDAY})\b))"
+    rf"|\b(?P<word>{_WORD})(?=\s*(?:o'?clock|am|pm|thirty|in the (?:morning|afternoon|evening))\b)"
 )
-
-
-_BETWEEN_WORDS = re.compile(rf"\b(entre l?as )({_WORD})( (?:e|y)(?: l?as)? )({_WORD})\b")
+_BETWEEN_WORDS = re.compile(rf"\b(between|from) ({_WORD}) (and|to) ({_WORD})\b")
 
 
 def _in_digits(message: str) -> str:
-    """Return the plain message with its hours in digits: "às duas e meia" becomes "as 2 e meia"."""
-    text = plain(re.sub(r"\b[àá]s?(?=\s)", "as_", message.lower()))
-    text = text.replace("a.m.", "am").replace("p.m.", "pm").replace("24/7", " ")
-    text = _BETWEEN_WORDS.sub(lambda m: m[1] + _HOUR_WORDS[m[2]] + m[3] + _HOUR_WORDS[m[4]], text)
+    """Return the plain message with its hours in digits: "at three thirty" becomes "at 3:30"."""
+    text = plain(message).replace("a.m.", "am").replace("p.m.", "pm").replace("24/7", " ")
+    text = re.sub(r"\b(?:noon|midday)\b", "12:00", text)
+    text = _BETWEEN_WORDS.sub(
+        lambda m: f"{m[1]} {_HOUR_WORDS[m[2]]} {m[3]} {_HOUR_WORDS[m[4]]}", text
+    )
     text = _HOUR_IN_WORDS.sub(
         lambda m: (m["lead"] or "") + _HOUR_WORDS[m["alone"] or m["word"]], text
     )
-    return re.sub(r"(\d) thirty\b", r"\1:30", text).replace("as_", "as")
+    return re.sub(r"(\d) thirty\b", r"\1:30", text)
 
 
 def _when(message: str) -> str:
     """Return the message without the days and hours that the customer does not want.
 
-    "Terça não dá, pode ser quarta?" is about Wednesday, and so is "mudar de terça para quarta".
+    "Tuesday doesn't work, can it be Wednesday?" is about Wednesday, and so is "change it from
+    Tuesday to Wednesday".
     """
-    text = _in_digits(message)
-    text = re.sub(r"\b(?:meio[- ]dia|noon|mediodia)\b", "12h", text)
-    text = _MOVED.sub(" ", text)
+    text = _MOVED.sub(" ", _in_digits(message))
     if _REFUSED.search(text):
-        # "Não pode ser terça?" is a polite way to propose Tuesday, so questions are kept.
+        # "Can't we do Tuesday?" is a polite way to propose Tuesday, so questions are kept.
         parts = _CLAUSES.split(text)
         text = ", ".join(p for p in parts if p.endswith("?") or not _REFUSED.search(p))
     return text
@@ -153,48 +118,59 @@ def _next_day(today: date, day: int, weekday: int | None = None) -> date | None:
     return None
 
 
-def parse_date(message: str, today: date, language: Language = "en") -> date | None:
+def _month_number(name: str) -> int:
+    return _MONTHS.index(name[:3]) + 1
+
+
+def _how_many(text: str) -> int:
+    return 1 if text == "a" else int(_HOUR_WORDS.get(text, text))
+
+
+def parse_date(message: str, today: date) -> date | None:
     """Return the day a message talks about. ``today`` is the local date of the property."""
     text = _when(message)
     if match := re.search(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b", text):
         return _safe_date(*map(int, match.groups()))
     if match := re.search(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b", text):
-        first, second = int(match[1]), int(match[2])
-        month, day = (first, second) if language == "en" else (second, first)
-        if month > 12:
+        month, day = int(match[1]), int(match[2])
+        if month > 12:  # "29/12" makes sense only with the day first
             month, day = day, month
         if match[3]:
             year = int(match[3])
             return _safe_date(year if year > 99 else 2000 + year, month, day)
         return _next(today, month, day)
-    if re.search(r"\b(?:depois de amanha|day after tomorrow|pasado manana)\b", text):
+    if match := _WEEKS_FROM.search(text):
+        start = parse_date(text[match.end() :], today)
+        return start + timedelta(weeks=_how_many(match[1])) if start else None
+    if match := _AHEAD.search(text):
+        return today + timedelta(days=_how_many(match[1]) * (7 if match[2] == "week" else 1))
+    if "day after tomorrow" in text:
         return today + timedelta(days=2)
-    if re.search(r"\b(?:amanha|tomorrow)\b|(?<!la )(?<!esta )\bmanana\b", text):
+    if re.search(r"\btomorrow\b", text):
         return today + timedelta(days=1)
-    if re.search(r"\b(?:hoje|today|hoy)\b", text):
+    if re.search(r"\b(?:today|tonight|this (?:morning|afternoon|evening))\b", text):
         return today
-    if match := re.search(rf"\b(\d{{1,2}})(?:st|nd|rd|th|o)?\s+(?:de |of )?({_MONTH})\b", text):
-        return _next(today, _MONTH_NUMBER[match[2]], int(match[1]))
-    if match := re.search(
-        rf"\b({_MONTH_FIRST})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?!{COUNTED}|{_HOURS_AFTER})", text
-    ):
-        return _next(today, _MONTH_NUMBER[match[1]], int(match[2]))
+    if match := _DAY_AND_MONTH.search(text):
+        return _next(today, _month_number(match[2]), int(match[1]))
+    if match := _MONTH_AND_DAY.search(text):
+        return _next(today, _month_number(match[1]), int(match[2]))
     if match := _DAY.search(text):
         return _next_day(today, int(match[1] or match[2]))
-    for number, name in enumerate(_WEEKDAYS):
-        if match := re.search(rf"{name}(?:,?\s+(\d{{1,2}})\b(?!{COUNTED}|{_HOURS_AFTER}))?", text):
-            next_one = today + timedelta(days=(number - today.weekday() - 1) % 7 + 1)
-            return (_next_day(today, int(match[1]), number) if match[1] else None) or next_one
+    if match := _ON_WEEKDAY.search(text):
+        number = _WEEKDAYS.index(match[1][:3])
+        if re.search(r"\bnext week\b", text):
+            return today + timedelta(days=7 - today.weekday() + number)
+        next_one = today + timedelta(days=(number - today.weekday() - 1) % 7 + 1)
+        return (_next_day(today, int(match[2]), number) if match[2] else None) or next_one
     return None
 
 
 _HOUR = re.compile(
-    r"(?P<lead>\b(?:as|at|a las?|half past)\s+)?"
-    r"(?<![\d/.,:$-])\b(?P<h>\d{1,2})(?:[:h](?P<m>\d{2}))?(?![\d/])"
-    r"(?P<unit>\s*(?:h|hs|hrs|horas|o'?clock)\b)?"
-    r"(?P<half>\s+(?:e meia|y media)\b)?"
-    r"(?P<morning>\s*am\b|\s+(?:da|de la|in the)\s+(?:manha|manana|morning)\b)?"
-    r"(?P<later>\s*pm\b|\s+(?:da|de la|in the|at)\s+(?:tarde|afternoon|evening|noite|noche|night)\b)?"
+    r"(?P<lead>\b(?:at|around|half past)\s+)?"
+    r"(?<![\d/.,:$-])\b(?P<h>\d{1,2})(?::(?P<m>\d{2}))?(?![\d/]|,\d)"
+    r"(?P<unit>\s*o'?clock\b|\s?ish\b)?"
+    r"(?P<morning>\s*am\b|\s+in the morning\b)?"
+    r"(?P<later>\s*pm\b|\s+(?:in the (?:afternoon|evening)|at night)\b)?"
     rf"(?P<counted>{COUNTED})?"
 )
 
@@ -202,7 +178,7 @@ _HOUR = re.compile(
 def _clock(match: re.Match[str]) -> time | None:
     """Turn an hour into a time. "At 3" means 15:00, since visits happen by day."""
     hour = int(match["h"])
-    minute = 30 if match["half"] or "half" in (match["lead"] or "") else int(match["m"] or 0)
+    minute = 30 if "half" in (match["lead"] or "") else int(match["m"] or 0)
     if match["morning"]:
         hour = 0 if hour == 12 else hour
     elif hour < 12 and (match["later"] or 1 <= hour <= 7):
@@ -211,26 +187,27 @@ def _clock(match: re.Match[str]) -> time | None:
 
 
 _ONE = (
-    r"\d{1,2}(?:[:h]\d{2})?(?:\s*(?:hs?|hrs|horas|am|pm|o'?clock)\b)?"
-    r"(?:\s+(?:da|de la|in the)\s+(?:manha|manana|morning|tarde|afternoon)\b)?\b"
+    r"\d{1,2}(?::\d{2})?(?![\d/])"
+    r"(?:\s*(?:am|pm|o'?clock)\b|\s+in the (?:morning|afternoon|evening)\b)?"
 )
-_TO = r"\s*(?:e|a|ate|and|to|y|hasta|-)?\s*(?:as |a?\s?las )?"
 _LIMITS = [
-    rf"\b(?:entre|between|from|das|de)\s+(?:as |las )?(?P<low>{_ONE}){_TO}(?P<high>{_ONE})",
-    r"\b(?:a partir d[aeo]s?|depois d[aeo]s?|apos|desde|despues de|after|since|from)\s+(?:as |las? )?"
-    rf"(?P<low>{_ONE})",
-    rf"\b(?:antes d[aeo]s?|ate|before|until|till|hasta)\s+(?:as |las? |o )?(?P<high>{_ONE})",
-    rf"\b(?P<low>{_ONE})\s+(?:em diante|en adelante|onwards?|or later)",
+    rf"\b(?:between|from)\s+(?P<low>{_ONE})\s*(?:and|to|until|-)\s*(?P<high>{_ONE})",
+    rf"\b(?:after|from|no earlier than)\s+(?P<low>{_ONE})",
+    rf"\b(?:before|until|by|no later than)\s+(?P<high>{_ONE})",
+    rf"\b(?P<low>{_ONE})\s+(?:onwards?|or later)",
 ]
-# What makes a number an hour: "14h", "2:30", "2 pm", "das 3", "a las 3"
-_IS_HOUR = re.compile(r"\d\s*(?:h|:\d|am\b|pm\b|o'?clock)|\b(?:d?as|las) \d|\d (?:da|de la) ")
+# "After 2pm" names an hour. "After 2" does too, but "after 2 or 3 days" does not.
+_IS_HOUR = re.compile(r"\d\s*(?::\d|am\b|pm\b|o'?clock)|\d in the ")
+_ENDS = re.compile(
+    rf"\s*(?:$|[,.;!?)]|(?:on|if|works?|please|today|tomorrow|{WEEKDAY})\b)", re.MULTILINE
+)
 
 
 def _limits(text: str) -> tuple[str, tuple[time, time] | None]:
-    """Read "after 2pm" or "das 9h às 11h", and return the text without it."""
+    """Read "after 2pm" or "from 9am to 11am", and return the text without it."""
     for pattern in _LIMITS:
         match = re.search(rf"{pattern}(?!{COUNTED})", text)
-        if not match or not _IS_HOUR.search(match[0]):
+        if not match or not (_IS_HOUR.search(match[0]) or _ENDS.match(text, match.end())):
             continue
         ends = []
         for name, missing in (("low", time(0)), ("high", time(23, 59))):
@@ -246,7 +223,7 @@ def parse_time(message: str) -> time | None:
     """Return the hour a message asks for. "After 2pm" is a limit, not an hour."""
     text, _ = _limits(_when(message))
     for match in _HOUR.finditer(text):
-        certain = match["m"] or match["unit"] or match["half"] or match["morning"] or match["later"]
+        certain = match["m"] or match["unit"] or match["morning"] or match["later"]
         if not certain and (not match["lead"] or match["counted"]):
             continue
         if (found := _clock(match)) is not None:
@@ -254,13 +231,35 @@ def parse_time(message: str) -> time | None:
     return None
 
 
+_PARTS_OF_THE_DAY = {
+    "morning": (time(0), time(12)),
+    "afternoon": (time(12), time(23, 59)),
+    "evening|tonight": (time(17), time(23, 59)),
+}
+
+
 def parse_period(message: str) -> tuple[time, time] | None:
-    """Return the limits of "after 2pm", "das 9h às 11h" or "in the morning"."""
+    """Return the limits of "after 2pm", "from 9am to 11am" or "in the morning"."""
     text, limits = _limits(_when(message))
     if limits:
         return limits
-    if re.search(r"\b(?:de|pela|da) manha\b|\bmorning\b|\b(?:por|en|de) la manana\b", text):
-        return time(0), time(12)
-    if re.search(r"\btarde\b|\bafternoon\b", text):
-        return time(12), time(23, 59)
+    for words, period in _PARTS_OF_THE_DAY.items():
+        if re.search(rf"(?<!good )\b(?:{words})\b", text):  # "good morning" is only a greeting
+            return period
     return None
+
+
+def parse_offer(answer: str, today: date) -> list[tuple[date, time]]:
+    """Return what an answer offers, such as "Monday at 9:00 AM or 11:00 AM, or Tuesday at noon"."""
+    days: list[date] = []
+    hours: list[time] = []
+    offers: list[tuple[date, time]] = []
+    for part in re.split(r"[,;\n]|\.\s|\b(?:and|or)\b", answer):
+        if day := parse_date(part, today):
+            days.append(day)
+        if at := parse_time(part):
+            hours.append(at)
+            offers += [(days[-1], at)] if days else []
+    if len(set(hours)) == 1:  # "at 2:00 PM I have Monday and Tuesday"
+        offers = [(day, hours[0]) for day in days]
+    return list(dict.fromkeys(offers))

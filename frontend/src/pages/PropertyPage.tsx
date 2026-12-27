@@ -6,11 +6,12 @@ import { Rent } from '@/components/PropertyCard';
 import { useApp } from '@/context/AppContext';
 import { useChat } from '@/context/ChatContext';
 import { api, codeOf } from '@/services/api';
+import { t } from '@/texts';
 import type { Contact, Property } from '@/types/property';
 import { area, capital, date, label, place, summary } from '@/utils/format';
 
 export default function PropertyPage() {
-  const { t, mode } = useApp();
+  const { mode } = useApp();
   const { id = '' } = useParams();
   const [listing, setListing] = useState<Property | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +38,6 @@ export default function PropertyPage() {
 }
 
 function Listing({ listing }: { listing: Property }) {
-  const { t, language } = useApp();
   const { talkAbout } = useChat();
   const l = t.listing;
   const contacts = [listing.listingAgent, listing.listingOffice].filter(
@@ -49,23 +49,23 @@ function Listing({ listing }: { listing: Property }) {
     listing.availableFrom &&
     (listing.availableFrom <= today
       ? l.availableNow
-      : l.availableFrom(date(listing.availableFrom, language, 'year')));
+      : l.availableFrom(date(listing.availableFrom, 'year')));
 
   const facts: [string, string | null][] = [
-    [l.rooms, summary({ ...listing, squareFootage: null }, language).join(', ')],
-    [l.size, listing.squareFootage && area(listing.squareFootage, language)],
-    [l.type, listing.propertyType && capital(label('types', listing.propertyType, language))],
-    [l.pets, listing.petPolicy && capital(label('pets', listing.petPolicy, language))],
+    [l.rooms, summary({ ...listing, squareFootage: null }).join(', ')],
+    [l.size, listing.squareFootage && area(listing.squareFootage)],
+    [l.type, listing.propertyType && capital(label('types', listing.propertyType))],
+    [l.pets, listing.petPolicy && capital(label('pets', listing.petPolicy))],
     [l.availability, availability],
     [l.lease, listing.leaseMonths && l.months(listing.leaseMonths)],
     [
       l.utilities,
       listing.utilitiesIncluded &&
-        listing.utilitiesIncluded.map((code) => label('utilities', code, language)).join(', '),
+        listing.utilitiesIncluded.map((code) => label('utilities', code)).join(', '),
     ],
     [l.built, listing.yearBuilt && String(listing.yearBuilt)],
-    [l.lot, listing.lotSize && area(listing.lotSize, language)],
-    [l.listed, listing.listedDate && date(listing.listedDate, language, 'year')],
+    [l.lot, listing.lotSize && area(listing.lotSize)],
+    [l.listed, listing.listedDate && date(listing.listedDate, 'year')],
     ['MLS', listing.mlsNumber],
   ].map(([name, value]) => [String(name), value ? String(value) : null]);
 
@@ -99,7 +99,7 @@ function Listing({ listing }: { listing: Property }) {
               <div key={name} className="flex justify-between gap-6 py-2">
                 <dt className="text-secondary-600">{name}</dt>
                 <dd className={`text-right ${value ? 'font-medium' : 'text-secondary-500'}`}>
-                  {value ?? t.common.notInformed}
+                  {value ?? t.common.notSpecified}
                 </dd>
               </div>
             ))}
@@ -113,12 +113,12 @@ function Listing({ listing }: { listing: Property }) {
               <ul className="flex flex-wrap gap-2 text-sm">
                 {listing.amenities.map((code) => (
                   <li key={code} className="rounded-full bg-secondary-100 px-3 py-1">
-                    {capital(label('amenities', code, language))}
+                    {capital(label('amenities', code))}
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-secondary-500">{capital(t.common.notInformed)}</p>
+              <p className="text-sm text-secondary-500">{capital(t.common.notSpecified)}</p>
             )}
           </section>
           {listing.description && (
@@ -137,7 +137,7 @@ function Listing({ listing }: { listing: Property }) {
               ))}
             </section>
           )}
-          {/* The coordinates of the demo catalogue are as fictitious as its addresses */}
+          {/* The coordinates of the demo catalog are as fictitious as its addresses */}
           {listing.source === 'rentcast' && (
             <a
               href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(listing.formattedAddress)}`}

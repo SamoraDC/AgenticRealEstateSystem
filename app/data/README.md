@@ -9,8 +9,8 @@ hours are free. The agents, the API and the rules use it in the same way.
 `known` and `similar`. The filters live in the same file, in `matches`, so both sources agree on
 what "2 bedrooms up to $3,000" means.
 
-**`LocalCatalogue`** reads `fixtures/properties.json`, with 223 fictitious homes in 14 areas around
-Miami. Neighbourhoods belong to their city, so a search for Miami Beach includes South Beach.
+**`LocalCatalog`** reads `fixtures/properties.json`, with 223 fictitious homes in 14 areas around
+Miami. Neighborhoods belong to their city, so a search for Miami Beach includes South Beach.
 
 **`RentCastSource`** reads active rentals from RentCast and is built around its free plan of 50
 requests a month:

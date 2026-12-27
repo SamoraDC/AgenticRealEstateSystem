@@ -11,7 +11,6 @@ from app.agents.base import Outcome
 from app.agents.deps import AgentDeps
 from app.nlu import plain
 from app.orchestration.state import AgentName
-from app.texts.formats import Text
 
 from .property import answer_property
 from .scheduling import answer_scheduling
@@ -23,48 +22,29 @@ _ANSWERS: dict[AgentName, Callable[[AgentDeps], Awaitable[Outcome]]] = {
     "scheduling_agent": answer_scheduling,
 }
 
-
 _HELLO = re.compile(
-    r"(?:(?:oi+|ola|opa|bom dia|boa (?:tarde|noite)|tudo b[eo]m|como vai|hi|hello|hey|"
-    r"good (?:morning|afternoon|evening)|how are you|hola|buen(?:os|as)? (?:dias?|tardes|noches)|"
-    r"que tal|como estas|alex|emma|mike)[\s,!?.]*)+"
+    r"(?:(?:hi|hello|hey|there|good (?:morning|afternoon|evening)|how are you(?: doing)?|"
+    r"alex|emma|mike)[\s,!?.]*)+"
 )
-_HI: dict[AgentName, Text] = {
-    "search_agent": {
-        "en": "Hello! Tell me the area, the rent and how many bedrooms you want.",
-        "pt": "Olá! Me diga a região, o aluguel e quantos quartos você quer.",
-        "es": "¡Hola! Dime la zona, el alquiler y cuántas habitaciones quieres.",
-    },
-    "property_agent": {
-        "en": "Hello! What would you like to know about this home?",
-        "pt": "Olá! O que você quer saber sobre este imóvel?",
-        "es": "¡Hola! ¿Qué quieres saber de este inmueble?",
-    },
-    "scheduling_agent": {
-        "en": "Hello! Which day and time work for your visit?",
-        "pt": "Olá! Qual dia e hora ficam bons para a visita?",
-        "es": "¡Hola! ¿Qué día y hora te vienen bien para la visita?",
-    },
+_HI: dict[AgentName, str] = {
+    "search_agent": "Hello! Tell me the area, your budget and how many bedrooms you need.",
+    "property_agent": "Hello! What would you like to know about this home?",
+    "scheduling_agent": "Hello! Which day and time work for your visit?",
 }
 _THANKS = re.compile(
-    r"(?:muito |ok,? |tudo bem,? |perfeito,? |nao,? |no,? |thank |many |muchas )*"
-    r"(?:obrigad[oa]|valeu|thanks?|thank you|you|gracias|ok|perfeito|perfecto|great|bye|tchau|adios)"
-    r"(?: (?:so much|a lot|very much|mesmo|demais))?[\s!.]*"
+    r"(?:(?:ok|okay|all right|perfect|great|no|many)[,.!]? )*"
+    r"(?:thanks?|thank you|ok|okay|perfect|great|bye|goodbye)"
+    r"(?: (?:so much|a lot|very much))?[\s!.]*"
 )
-_WELCOME: Text = {
-    "en": "You're welcome! I'm here if you need anything else.",
-    "pt": "De nada! Se precisar de mais alguma coisa, é só chamar.",
-    "es": "¡De nada! Si necesitas algo más, aquí estoy.",
-}
 
 
 async def offline_answer(deps: AgentDeps) -> Outcome:
     """Answer the pending message as the active agent would."""
     text = plain(deps.message)
     if _HELLO.fullmatch(text):
-        return _HI[deps.agent][deps.state.language]
+        return _HI[deps.agent]
     if _THANKS.fullmatch(text):
-        return _WELCOME[deps.state.language]
+        return "You're welcome! I'm here if you need anything else."
     return await _ANSWERS[deps.agent](deps)
 
 

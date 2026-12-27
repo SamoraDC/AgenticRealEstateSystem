@@ -40,7 +40,7 @@ export interface Property {
   amenities: string[] | null;
   petPolicy: string | null;
   utilitiesIncluded: string[] | null;
-  source: 'catalogue' | 'rentcast';
+  source: 'catalog' | 'rentcast';
 }
 
 /** Filters as they appear in the address bar, so every value is text. */
@@ -65,7 +65,7 @@ export interface PropertyPage {
   notChecked: string[];
 }
 
-export interface ModeStatus {
+interface ModeStatus {
   available: boolean;
   areas: string[];
   usage: { month: string; requests: number; limit: number } | null;

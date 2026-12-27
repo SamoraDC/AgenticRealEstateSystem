@@ -4,13 +4,12 @@ import { Link } from 'react-router';
 import { Problem } from '@/components/Feedback';
 import { Rent } from '@/components/PropertyCard';
 import VisitForm from '@/components/VisitForm';
-import { useApp } from '@/context/AppContext';
 import { useChat, type Line } from '@/context/ChatContext';
+import { t } from '@/texts';
 import type { ResultCard } from '@/types/agent';
 import { summary } from '@/utils/format';
 
 export default function PropertyAgentChat() {
-  const { t } = useApp();
   const { isOpen, open } = useChat();
   if (isOpen) return <Panel />;
   return (
@@ -26,7 +25,6 @@ export default function PropertyAgentChat() {
 }
 
 function Panel() {
-  const { t } = useApp();
   const chat = useChat();
   const { current, lines, busy, failure } = chat;
   const agent = current?.agentName ?? 'Alex';
@@ -110,7 +108,6 @@ function Panel() {
 }
 
 function Turn({ line }: { line: Line }) {
-  const { t } = useApp();
   if (!line.speaker) {
     return (
       <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-xl rounded-br-sm bg-primary-600 px-3 py-2 text-sm text-white">
@@ -149,7 +146,6 @@ function Turn({ line }: { line: Line }) {
 }
 
 function Result({ card: { number, listing } }: { card: ResultCard }) {
-  const { t, language } = useApp();
   const { send, busy } = useChat();
   return (
     <div data-result className="rounded-lg border border-secondary-200 p-3 text-sm">
@@ -160,7 +156,7 @@ function Result({ card: { number, listing } }: { card: ResultCard }) {
       <Link to={`/properties/${encodeURIComponent(listing.id)}`} className="font-medium hover:underline">
         {listing.addressLine1}, {listing.city}
       </Link>
-      <p className="text-secondary-600">{summary(listing, language).join(' · ')}</p>
+      <p className="text-secondary-600">{summary(listing).join(' · ')}</p>
       <div className="mt-2 flex gap-4">
         <button
           type="button"
@@ -184,7 +180,6 @@ function Result({ card: { number, listing } }: { card: ResultCard }) {
 }
 
 function Composer() {
-  const { t } = useApp();
   const { send, busy, current } = useChat();
   const [text, setText] = useState('');
   const field = useRef<HTMLTextAreaElement>(null);

@@ -309,7 +309,7 @@ class RentCastSource:
             self._count_request(-1)  # it never left this machine
             raise DataSourceUnavailable("RentCast could not be reached.") from error
         except httpx.HTTPError as error:
-            raise DataSourceUnavailable("RentCast did not answer in time.") from error
+            raise DataSourceUnavailable("RentCast did not respond in time.") from error
 
         if response.status_code == 404:
             return []  # RentCast says "no results" with a 404

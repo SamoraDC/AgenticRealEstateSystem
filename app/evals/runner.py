@@ -11,9 +11,9 @@ from pydantic_ai.models import Model, ModelRequestParameters
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
 
-from app.data import Database, LocalCatalogue, VisitBook
+from app.data import Database, LocalCatalog, VisitBook
 from app.llm import ModelChain
-from app.nlu import detect_language, plain
+from app.nlu import in_english, plain
 from app.orchestration.service import ChatReply, ChatService
 from app.orchestration.state import ConversationState
 from config import Settings
@@ -74,13 +74,13 @@ class Report:
 
 
 def new_chat(settings: Settings, chain: ModelChain) -> ChatService:
-    """Return a chat with the local catalogue, an empty database and a fixed date."""
+    """Return a chat with the local catalog, an empty database and a fixed date."""
     if chain.model is not None:
         chain.model = PatientModel(chain, chain.model)
         settings = settings.model_copy(update={"turn_timeout_seconds": MESSAGE_LIMIT})
     database = Database(":memory:")
     visits = VisitBook(settings, database, clock=lambda: NOW)
-    return ChatService(settings, database, {"mock": LocalCatalogue()}, visits, chain)
+    return ChatService(settings, database, {"mock": LocalCatalog()}, visits, chain)
 
 
 def _check(step: Step, reply: ChatReply, state: ConversationState) -> list[str]:
@@ -104,8 +104,8 @@ def _check(step: Step, reply: ChatReply, state: ConversationState) -> list[str]:
         wrong.append(f"the answer lacks /{step.says}/")
     if step.never and re.search(step.never, text):
         wrong.append(f"the answer has /{step.never}/")
-    if (language := detect_language(reply.message.content)) and language != state.language:
-        wrong.append(f"answered in {language}, expected {state.language}")
+    if not in_english(reply.message.content):
+        wrong.append("the answer is not in English")
     return wrong
 
 
@@ -116,12 +116,7 @@ async def play(chat: ChatService, scenario: Scenario, pause: float = 0) -> Repor
     """
     report = Report(scenario.name)
     model = chat.chain.model if isinstance(chat.chain.model, PatientModel) else None
-    reply = await chat.start(
-        mode="mock",
-        language=scenario.language,
-        agent=scenario.agent,
-        property_id=scenario.property_id,
-    )
+    reply = await chat.start(mode="mock", agent=scenario.agent, property_id=scenario.property_id)
     for number, step in enumerate(scenario.steps, 1):
         await asyncio.sleep(pause)
         if model:

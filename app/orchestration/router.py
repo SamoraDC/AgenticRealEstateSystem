@@ -1,7 +1,7 @@
 """Decides who answers a message, using the cheapest evidence that is enough.
 
 1. A click says exactly what the customer wants.
-2. A rule recognises requests that leave no doubt ("I want to visit option 2").
+2. A rule recognizes requests that leave no doubt ("I want to visit option 2").
 3. Otherwise the agent already in the conversation stays, and it can hand over if needed.
 
 Asking a model to route every message would spend one more request each time, and the free plans
@@ -52,7 +52,7 @@ def choose_route(state: ConversationState, message: str, action: Action | None =
 
     if intent == "visit" and (named or state.selected_id or state.result_ids):
         return Route("scheduling_agent", "rule", "visit", named)
-    # Mike may have just asked which home to visit, and "casa em Doral" may be the answer.
+    # Mike may have just asked which home to visit, and "house in Doral" may be the answer.
     choosing = state.active_agent == "scheduling_agent" and state.selected_id is None
     if intent == "search" and not (choosing and only_filters(message)):
         return Route("search_agent", "rule", "search", named)

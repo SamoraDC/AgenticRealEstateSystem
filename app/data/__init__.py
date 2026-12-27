@@ -1,6 +1,6 @@
 """Listings, visits and the SQLite file behind them."""
 
-from .catalogue import LocalCatalogue
+from .catalog import LocalCatalog
 from .database import Database
 from .rentcast import RentCastSource
 from .source import DataSourceError, DataSourceUnavailable, PropertySource, UnsupportedSearch
@@ -10,7 +10,7 @@ __all__ = [
     "DataSourceError",
     "DataSourceUnavailable",
     "Database",
-    "LocalCatalogue",
+    "LocalCatalog",
     "PropertySource",
     "RentCastSource",
     "UnsupportedSearch",

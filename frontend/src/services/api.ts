@@ -1,10 +1,9 @@
 import type { Action, AgentMode, ChatReply, History } from '@/types/agent';
 import type { Appointment, AppointmentRequest, DaySlots } from '@/types/appointment';
 import type { ApiMode, Health, Property, PropertyPage } from '@/types/property';
-import type { Language } from '@/i18n';
 
-/** A failure with a code that the interface knows how to translate. */
-export class ApiError extends Error {
+/** A failure with a code that the interface knows how to explain. */
+class ApiError extends Error {
   readonly code: string;
 
   constructor(code: string, message: string) {
@@ -44,7 +43,7 @@ async function request<T>(method: string, path: string, options: Options = {}): 
     });
   } catch (error) {
     if (options.signal?.aborted) throw error;
-    throw new ApiError('network', 'The server did not answer.');
+    throw new ApiError('network', 'The server did not respond.');
   }
   const answer = await response.json().catch(() => null);
   if (!answer) throw new ApiError('network', response.statusText);
@@ -73,10 +72,8 @@ export const api = {
     request<Appointment>('GET', `/appointments/${id(visitId)}`, { signal }),
   cancelVisit: (visitId: string) => request<Appointment>('DELETE', `/appointments/${id(visitId)}`),
 
-  startChat: (
-    mode: ApiMode,
-    body: { agentMode: AgentMode; propertyId?: string; language: Language },
-  ) => request<ChatReply>('POST', '/agent/session/start', { query: { mode }, body }),
+  startChat: (mode: ApiMode, body: { agentMode: AgentMode; propertyId?: string }) =>
+    request<ChatReply>('POST', '/agent/session/start', { query: { mode }, body }),
   sendMessage: (body: { sessionId: string; message: string; action?: Action }) =>
     request<ChatReply>('POST', '/agent/chat', { body }),
   history: (sessionId: string) =>

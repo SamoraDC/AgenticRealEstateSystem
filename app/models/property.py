@@ -64,7 +64,7 @@ _TYPE_NAMES = {
 }
 
 
-def normalise_type(value: Any) -> Any:
+def normalize_type(value: Any) -> Any:
     """Map the names used by each data source to the ones shown in the interface."""
     if isinstance(value, str):
         return _TYPE_NAMES.get(value.strip().lower(), value.strip()) or None
@@ -94,7 +94,7 @@ class Property(ApiModel):
     latitude: float | None = None
     longitude: float | None = None
 
-    property_type: Annotated[str | None, BeforeValidator(normalise_type)] = None
+    property_type: Annotated[str | None, BeforeValidator(normalize_type)] = None
     price: Number | None = Field(None, description="Monthly rent in US dollars")
     bedrooms: Number | None = Field(None, description="Zero for a studio")
     bathrooms: Number | None = None
@@ -117,7 +117,7 @@ class Property(ApiModel):
     pet_policy: str | None = None
     utilities_included: list[str] | None = None
 
-    source: Literal["catalogue", "rentcast"] = "catalogue"
+    source: Literal["catalog", "rentcast"] = "catalog"
 
 
 class SearchCriteria(ApiModel):
@@ -133,7 +133,7 @@ class SearchCriteria(ApiModel):
     max_bathrooms: Number | None = Field(None, ge=0)
     min_square_footage: Number | None = Field(None, ge=0)
     max_square_footage: Number | None = Field(None, ge=0)
-    property_type: Annotated[PropertyType | None, BeforeValidator(normalise_type)] = None
+    property_type: Annotated[PropertyType | None, BeforeValidator(normalize_type)] = None
     amenities: list[Amenity] = Field(default_factory=list)
     pets: Pet | None = None
 

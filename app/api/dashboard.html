@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agents dashboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%232563eb'/%3E%3Cpath d='M6 11.5 12 6l6 5.5V18h-4v-4h-4v4H6z' fill='white'/%3E%3C/svg%3E">
 <style>
   :root {
     color-scheme: light dark;
@@ -75,7 +76,7 @@
     <h2>Time to answer each message</h2>
     <p class="note" id="chart-note">Seconds, from the oldest to the newest of the last 40 messages. The table below has the same numbers.</p>
     <div class="chart" id="chart" hidden></div>
-    <p class="muted" id="chart-empty">No message yet. Open the chat and send one.</p>
+    <p class="muted" id="chart-empty">No messages yet. Open the chat and send one.</p>
   </section>
 
   <section class="card">
@@ -156,7 +157,7 @@ function showTip(target, turn) {
     make("strong", {}, seconds(turn.seconds)),
     make("div", {}, path(turn)),
     make("div", { class: "muted" }, turn.answered_by === "offline" ? "rules" : turn.answered_by ?? "no answer"),
-    make("div", { class: "muted" }, new Date(turn.started_at).toLocaleTimeString()));
+    make("div", { class: "muted" }, new Date(turn.started_at).toLocaleTimeString("en-US")));
   tip.hidden = false;
   const left = Math.min(box.left, innerWidth - tip.offsetWidth - 8);
   tip.style.left = `${Math.max(8, left)}px`;
@@ -218,14 +219,14 @@ function drawTurns(turns) {
     const open = opened.has(turn.id), good = turn.model_calls.filter((call) => !call.error);
     const toggle = () => { open ? opened.delete(turn.id) : opened.add(turn.id); drawTurns(turns); byId(`turn-${turn.id}`)?.focus(); };
     const line = make("tr", { class: "turn", onclick: toggle },
-      make("td", {}, make("button", { id: `turn-${turn.id}`, "aria-expanded": String(open) }, new Date(turn.started_at).toLocaleTimeString())),
+      make("td", {}, make("button", { id: `turn-${turn.id}`, "aria-expanded": String(open) }, new Date(turn.started_at).toLocaleTimeString("en-US"))),
       cell(turn.route.source ? `${turn.route.source}: ${turn.route.detail}` : "none"), cell(path(turn)),
       cell(turn.answered_by === "offline" ? "rules" : turn.answered_by ?? "nobody"),
       cell(count(good.length), true), cell(count(good.reduce((sum, call) => sum + call.input_tokens + call.output_tokens, 0)), true),
       cell(count(turn.tool_calls.length), true), cell(count(turn.guardrails.length), true), cell(seconds(turn.seconds), true));
     return open ? [line, make("tr", { class: "detail" }, make("td", { colspan: headers.length }, details(turn)))] : [line];
   });
-  byId("turns").replaceChildren(rows.length ? table(headers, rows) : make("span", { class: "muted" }, "No message yet."));
+  byId("turns").replaceChildren(rows.length ? table(headers, rows) : make("span", { class: "muted" }, "No messages yet."));
 }
 
 function drawRentCast(usage) {
@@ -241,12 +242,12 @@ async function refresh() {
     const response = await fetch("/api/dashboard");
     if (!response.ok) throw new Error(response.status);
     const { data } = await response.json(), text = JSON.stringify(data);
-    byId("status").textContent = `Updated at ${new Date().toLocaleTimeString()}`;
+    byId("status").textContent = `Updated at ${new Date().toLocaleTimeString("en-US")}`;
     if (text === last) return;
     last = text;
     drawTiles(data); drawChart(data.turns); drawModels(data); drawRentCast(data.rentcast); drawTurns(data.turns);
   } catch {
-    byId("status").textContent = "The server did not answer. Trying again";
+    byId("status").textContent = "The server did not respond. Trying again";
   }
 }
 refresh();

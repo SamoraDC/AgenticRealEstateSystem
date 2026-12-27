@@ -152,7 +152,7 @@ def _agent_node(name: AgentName) -> Any:
             )
         if isinstance(outcome, VisitDraft):
             assert deps.listing is not None
-            outcome = visit_ready(outcome, deps.listing, deps.state.language)
+            outcome = visit_ready(outcome, deps.listing)
         return Command(goto=END, update=update | {"reply": outcome})
 
     return node

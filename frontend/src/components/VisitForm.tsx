@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Problem } from '@/components/Feedback';
+import Input from '@/components/Input';
 import { useApp } from '@/context/AppContext';
 import { api, codeOf } from '@/services/api';
+import { t } from '@/texts';
 import type { DaySlots } from '@/types/appointment';
 import type { VisitDraft } from '@/types/agent';
 import type { Property } from '@/types/property';
-import { capital, clock, date } from '@/utils/format';
+import { clock, date } from '@/utils/format';
 
 interface Props {
   listing: Property;
@@ -18,7 +20,7 @@ interface Props {
 
 /** The agents fill in the day and the hour. Only a person can send the request. */
 export default function VisitForm({ listing, draft, sessionId, onSent, onClose }: Props) {
-  const { t, language, mode, setVisitIds } = useApp();
+  const { mode, setVisitIds } = useApp();
   const v = t.visit;
   const [day, setDay] = useState(draft?.day ?? new Date().toISOString().slice(0, 10));
   const [at, setAt] = useState(draft?.at.slice(0, 5) ?? '');
@@ -28,10 +30,16 @@ export default function VisitForm({ listing, draft, sessionId, onSent, onClose }
   const [attempt, setAttempt] = useState(0); // a refused request reads the calendar again
 
   useEffect(() => {
-    if (!day) return;
     const controller = new AbortController();
     api.slots(mode, listing.id, day, controller.signal).then(
       (answer) => {
+        const [first] = answer.nextOpenDays;
+        if (first && !answer.nextOpenDays.includes(day)) {
+          // Closed or full, so the hour has to be chosen again, on another day
+          setAt('');
+          setDay(first);
+          return;
+        }
         setCalendar(answer);
         setAt((old) => (answer.slots.some((slot) => slot.available && slot.time === old) ? old : ''));
       },
@@ -68,83 +76,75 @@ export default function VisitForm({ listing, draft, sessionId, onSent, onClose }
     }
   }
 
-  const free = calendar?.slots.filter((slot) => slot.available) ?? [];
-  const closed = calendar?.closedCode;
-
   return (
     <form onSubmit={submit} className="space-y-3 rounded-lg border border-primary-200 bg-primary-50 p-4 text-sm">
       <div>
         <h3 className="font-semibold">{v.title}</h3>
         <p className="text-secondary-600">{listing.addressLine1}</p>
       </div>
-      <label className="block">
-        <span className="label">{v.day}</span>
-        <input
-          type="date"
-          required
-          value={day}
-          onChange={(event) => setDay(event.target.value)}
-          className="field"
-        />
-      </label>
-      {calendar && (
-        <fieldset>
-          <legend className="label">{v.hour}</legend>
-          {free.length > 0 ? (
-            <div className="flex flex-wrap gap-2">
-              {free.map((slot) => (
-                <label key={slot.id}>
-                  <input
-                    type="radio"
-                    name="hour"
-                    required
-                    checked={at === slot.time}
-                    onChange={() => setAt(slot.time)}
-                    className="peer sr-only"
-                  />
-                  <span className="block cursor-pointer rounded-lg border border-secondary-300 bg-white px-3 py-1.5 peer-checked:border-primary-600 peer-checked:bg-primary-600 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2">
-                    {clock(slot.time, language)}
-                  </span>
-                </label>
+      {calendar?.nextOpenDays.length === 0 && <p>{v.noHours}</p>}
+      {calendar && calendar.nextOpenDays.length > 0 && (
+        <>
+          <label className="block">
+            <span className="label">{v.day}</span>
+            <select value={day} onChange={(event) => setDay(event.target.value)} className="field">
+              {calendar.nextOpenDays.map((open) => (
+                <option key={open} value={open}>
+                  {date(open, 'weekday')}
+                </option>
               ))}
+            </select>
+          </label>
+          <fieldset>
+            <legend className="label">{v.hour}</legend>
+            <div className="flex flex-wrap gap-2">
+              {calendar.slots
+                .filter((slot) => slot.available)
+                .map((slot) => (
+                  <label key={slot.id}>
+                    <input
+                      type="radio"
+                      name="hour"
+                      checked={at === slot.time}
+                      onChange={() => setAt(slot.time)}
+                      className="peer sr-only"
+                    />
+                    <span className="block cursor-pointer rounded-lg border border-secondary-300 bg-white px-3 py-1.5 peer-checked:border-primary-600 peer-checked:bg-primary-600 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2">
+                      {clock(slot.time)}
+                    </span>
+                  </label>
+                ))}
             </div>
-          ) : (
-            <p>{closed ? t.errors[closed] : v.noHours}</p>
-          )}
-          <p className="mt-2 text-xs text-secondary-600">{v.zone(calendar.timezone)}</p>
-        </fieldset>
-      )}
-      {calendar && free.length === 0 && calendar.nextOpenDays.length > 0 && (
-        <div>
-          <span className="label">{v.nextDays}</span>
-          <div className="flex flex-wrap gap-2">
-            {calendar.nextOpenDays.slice(0, 3).map((open) => (
-              <button key={open} type="button" onClick={() => setDay(open)} className="btn-secondary px-3 py-1.5">
-                {capital(date(open, language, 'weekday'))}
-              </button>
-            ))}
-          </div>
-        </div>
+            <p className="mt-2 text-xs text-secondary-600">{v.zone(calendar.timezone)}</p>
+          </fieldset>
+        </>
       )}
       <label className="block">
         <span className="label">{v.name}</span>
-        <input name="name" required minLength={2} maxLength={120} autoComplete="name" className="field" />
+        <Input name="name" required minLength={2} maxLength={120} needs={v.needs.name} autoComplete="name" />
       </label>
       <label className="block">
         <span className="label">{v.email}</span>
-        <input name="email" type="email" required maxLength={254} autoComplete="email" className="field" />
+        <Input
+          name="email"
+          type="email"
+          required
+          maxLength={254}
+          needs={v.needs.email}
+          autoComplete="email"
+        />
       </label>
       <label className="block">
         <span className="label">{v.phone}</span>
-        <input
+        <Input
           name="phone"
           type="tel"
           required
           minLength={7}
           maxLength={40}
+          needs={v.needs.phone}
           autoComplete="tel"
           placeholder="+1 305 555 0100"
-          className="field"
         />
       </label>
       <label className="block">

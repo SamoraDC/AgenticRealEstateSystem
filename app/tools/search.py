@@ -7,11 +7,11 @@ from typing import Any, Literal, get_args
 from pydantic import BaseModel, Field
 
 from app.agents.deps import AgentDeps
-from app.data.locations import areas_for, normalise, split_places
+from app.data.locations import areas_for, split_places
 from app.data.source import SortOrder, in_order, unverified_filters
 from app.models import Amenity, Property, PropertyType, SearchCriteria
 from app.models.property import Pet
-from app.nlu import fully_read, parse_search, plain
+from app.nlu import fully_read, parse_search
 
 PAGE = 5
 MAX_WISHES = 6
@@ -141,7 +141,7 @@ def _areas(city: str | None) -> set[str]:
 
 
 def _same(name: FilterName, said: dict[str, Any], other: dict[str, Any]) -> bool:
-    if name == "place":  # "Austin" and "Austin, TX" are one place that the catalogue does not know
+    if name == "place":  # "Austin" and "Austin, TX" are one place that the catalog does not know
         known = _areas(said["city"])
         return "city" in other and (not known or known == _areas(other["city"]))
     if name == "amenities":
@@ -151,13 +151,11 @@ def _same(name: FilterName, said: dict[str, Any], other: dict[str, Any]) -> bool
 
 def _named_area(city: str | None, texts: list[str]) -> str | None:
     """Return the area that was named, when the model sent only the city around it."""
-    if not city or any(normalise(city) in plain(text) for text in texts):
+    around = _areas(city)
+    named = [str(parse_search(text).get("city") or "") for text in texts]
+    if any(_areas(place) >= around for place in named):  # the city was named as well
         return None
-    for text in texts:
-        named = parse_search(text).get("city")
-        if (areas := _areas(named)) and areas < _areas(city):
-            return str(named)
-    return None
+    return next((place for place in named if _areas(place) and _areas(place) < around), None)
 
 
 def _repeats(wish: str, filters: dict[str, Any]) -> bool:

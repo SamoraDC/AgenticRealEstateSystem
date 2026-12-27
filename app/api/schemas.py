@@ -7,7 +7,6 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from app.data.source import SortOrder
 from app.models import Property, SearchCriteria, TimeSlot
 from app.models.base import ApiModel
-from app.nlu import Language
 from app.orchestration.router import Action
 from app.orchestration.service import ChatReply
 from app.orchestration.state import AgentName, Message
@@ -25,7 +24,7 @@ T = TypeVar("T")
 
 
 class ApiResponse(BaseModel, Generic[T]):
-    """Every answer has this shape. ``code`` lets the interface translate an error."""
+    """Every answer has this shape. ``code`` lets the interface explain an error in its own words."""
 
     success: bool = True
     data: T | None = None
@@ -107,7 +106,6 @@ class StartRequest(ApiModel):
 
     property_id: str | None = Field(None, max_length=200)
     agent_mode: AgentMode = "general"
-    language: Language = "en"
 
 
 class ChatRequest(ApiModel):
@@ -128,6 +126,5 @@ class History(ApiModel):
     """A conversation reopened by the browser."""
 
     session_id: str
-    language: Language
     messages: list[Message]
     current: ChatReply

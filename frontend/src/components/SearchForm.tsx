@@ -1,6 +1,8 @@
 import { Search, SlidersHorizontal } from 'lucide-react';
 import type { FormEvent, ReactNode } from 'react';
+import Input from '@/components/Input';
 import { useApp } from '@/context/AppContext';
+import { t } from '@/texts';
 import type { SearchFilters } from '@/types/property';
 import { amenityCodes, capital, label, propertyTypes } from '@/utils/format';
 
@@ -19,7 +21,7 @@ const EXTRA: (keyof SearchFilters)[] = [
 
 /** The address bar keeps the filters. This form only edits them. */
 export default function SearchForm({ filters, onSearch }: Props) {
-  const { t, language, mode, health } = useApp();
+  const { mode, health } = useApp();
   const f = t.filters;
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -48,16 +50,16 @@ export default function SearchForm({ filters, onSearch }: Props) {
       <legend className="label">{text}</legend>
       <div className="grid grid-cols-2 gap-2">
         {([[low, f.from], [high, f.to]] as const).map(([name, hint]) => (
-          <input
+          <Input
             key={name}
             name={name}
             type="number"
             min="0"
             step="any"
+            needs={f.needs.number}
             placeholder={hint}
             aria-label={`${text}, ${hint}`}
             defaultValue={filters[name]}
-            className="field"
           />
         ))}
       </div>
@@ -68,14 +70,14 @@ export default function SearchForm({ filters, onSearch }: Props) {
     <form onSubmit={submit} className="card space-y-4 p-5">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
         <Field text={f.place} className="sm:col-span-2">
-          <input
+          <Input
             name="city"
             list="areas"
             required={mode === 'real'}
             maxLength={120}
+            needs={f.needs.place}
             placeholder={f.placeHint[mode]}
             defaultValue={filters.city}
-            className="field"
           />
           <datalist id="areas">
             {health?.modes[mode].areas.map((area) => <option key={area} value={area} />)}
@@ -86,7 +88,7 @@ export default function SearchForm({ filters, onSearch }: Props) {
             <option value="">{f.any}</option>
             {propertyTypes.map((type) => (
               <option key={type} value={type}>
-                {capital(label('types', type, language))}
+                {capital(label('types', type))}
               </option>
             ))}
           </select>
@@ -123,7 +125,7 @@ export default function SearchForm({ filters, onSearch }: Props) {
                   defaultChecked={filters.amenities?.includes(code)}
                   className="h-4 w-4 rounded border-secondary-300"
                 />
-                {capital(label('amenities', code, language))}
+                {capital(label('amenities', code))}
               </label>
             ))}
           </div>

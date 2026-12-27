@@ -24,7 +24,6 @@ async def start(app: App, request: StartRequest, mode: DataMode = "mock") -> Api
     return ApiResponse(
         data=await app.chat.start(
             mode=mode,
-            language=request.language,
             agent=AGENT_FOR_MODE[request.agent_mode],
             property_id=request.property_id,
         )
@@ -44,12 +43,7 @@ async def history(app: App, session_id: str) -> ApiResponse[History]:
     """Return the messages of a conversation and what was on the screen when it stopped."""
     state, current = await app.chat.resume(session_id)
     return ApiResponse(
-        data=History(
-            session_id=session_id,
-            language=state.language,
-            messages=state.dialogue,
-            current=current,
-        )
+        data=History(session_id=session_id, messages=state.dialogue, current=current)
     )
 
 

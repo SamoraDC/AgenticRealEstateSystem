@@ -8,6 +8,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from app.models import Appointment, AppointmentRequest, Property, TimeSlot
+from app.texts import formats
 from config import Settings
 
 from .database import Database
@@ -94,11 +95,13 @@ class VisitBook:
         today = self.now(listing).date()
         last = today + timedelta(days=self._settings.visit_max_days_ahead)
         if day < today:
-            return VisitProblem("past", f"{day:%A, %B %d, %Y} is in the past.")
+            return VisitProblem("past", f"{formats.long_date(day)}, {day.year} is in the past.")
         if day > last:
-            return VisitProblem("too_far", f"Visits can be booked until {last:%A, %B %d, %Y}.")
+            until = f"{formats.long_date(last)}, {last.year}"
+            return VisitProblem("too_far", f"Visits can be booked until {until}.")
         if holiday := us_holidays(day.year).get(day):
-            return VisitProblem("closed", f"There are no visits on {day:%B %d} ({holiday}).")
+            closed = f"There are no visits on {formats.month_day(day)} ({holiday})."
+            return VisitProblem("closed", closed)
         if day.weekday() == 6 or (day.weekday() == 5 and not self._settings.visit_on_saturdays):
             return VisitProblem("closed", f"There are no visits on {day:%A}s.")
         return None
@@ -118,14 +121,12 @@ class VisitBook:
             for at in self.hours()
         ]
 
-    def next_open_days(
-        self, listing: Property, count: int, start: date | None = None
-    ) -> list[date]:
-        """Return the next days with at least one free hour."""
-        day = max(start or date.min, self.now(listing).date())
-        last = self.now(listing).date() + timedelta(days=self._settings.visit_max_days_ahead)
+    def next_open_days(self, listing: Property, count: int | None = None) -> list[date]:
+        """Return the next days with at least one free hour, all of them without a count."""
+        day = self.now(listing).date()
+        last = day + timedelta(days=self._settings.visit_max_days_ahead)
         found: list[date] = []
-        while day <= last and len(found) < count:
+        while day <= last and (count is None or len(found) < count):
             if any(slot.available for slot in self.slots(listing, day)):
                 found.append(day)
             day += timedelta(days=1)
@@ -137,13 +138,14 @@ class VisitBook:
             raise problem
         at = at.replace(tzinfo=None)
         if at not in self.hours():
-            offered = ", ".join(f"{hour:%H:%M}" for hour in self.hours())
+            offered = formats.join([formats.clock(hour) for hour in self.hours()])
             raise VisitProblem("not_offered", f"Visits start at {offered}.")
         if not self._has_notice(listing, day, at):
             hours = self._settings.visit_min_notice_hours
             raise VisitProblem("too_soon", f"Visits need at least {hours} hours of notice.")
         if self._starts_at(listing, day, at) in self._taken(listing):
-            raise VisitProblem("taken", f"{at:%H:%M} on {day:%A, %B %d} is already taken.")
+            when = f"{formats.clock(at)} on {formats.long_date(day)}"
+            raise VisitProblem("taken", f"{when} is already taken.")
 
     # Requests
 
@@ -181,7 +183,8 @@ class VisitBook:
                     ),
                 )
         except sqlite3.IntegrityError as error:  # someone booked it a moment ago
-            raise VisitProblem("taken", f"{at:%H:%M} on {day:%A, %B %d} was just taken.") from error
+            when = f"{formats.clock(at)} on {formats.long_date(day)}"
+            raise VisitProblem("taken", f"{when} was just taken.") from error
         return visit
 
     def get(self, visit_id: str) -> Appointment | None:
@@ -191,7 +194,7 @@ class VisitBook:
         return Appointment.model_validate_json(row["payload"]) if row else None
 
     def cancel(self, visit_id: str) -> Appointment | None:
-        """Cancel a visit and free its hour. Cancelling twice is harmless."""
+        """Cancel a visit and free its hour. Canceling twice is harmless."""
         visit = self.get(visit_id)
         if visit is None or visit.status == "cancelled":
             return visit

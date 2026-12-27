@@ -23,9 +23,9 @@ async def test_health_says_what_can_be_used(client) -> None:
 
 
 async def test_dashboard_shows_the_turns_without_the_words(client) -> None:
-    started = await client.post("/api/agent/session/start", json={"language": "pt"})
+    started = await client.post("/api/agent/session/start", json={})
     session = started.json()["data"]["sessionId"]
-    message = "studios em Wynwood para a familia do segredo-123, ana@example.com"
+    message = "studios in Wynwood for the family of secret-123, jane@example.com"
     await client.post("/api/agent/chat", json={"sessionId": session, "message": message})
 
     response = await client.get("/api/dashboard")
@@ -33,7 +33,7 @@ async def test_dashboard_shows_the_turns_without_the_words(client) -> None:
     assert data["totals"]["turns"] == 1
     assert data["conversations"] == 1
     assert data["turns"][0]["tool_calls"][0]["name"] == "search_properties"
-    for secret in ("segredo-123", "ana@example.com", session):
+    for secret in ("secret-123", "jane@example.com", session):
         assert secret not in response.text
     assert "Agents dashboard" in (await client.get("/dashboard")).text
 

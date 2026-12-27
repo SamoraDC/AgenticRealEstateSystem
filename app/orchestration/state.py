@@ -13,7 +13,6 @@ from pydantic import BaseModel, Field
 from app.data.source import SortOrder
 from app.models import SearchCriteria
 from app.models.base import ApiModel
-from app.nlu import Language
 from config.settings import DataMode
 
 AgentName = Literal["search_agent", "property_agent", "scheduling_agent"]
@@ -47,7 +46,6 @@ class ConversationState(BaseModel):
 
     session_id: str
     data_mode: DataMode = "mock"
-    language: Language = "en"
     active_agent: AgentName = "search_agent"
     dialogue: list[Message] = Field(default_factory=list)
 

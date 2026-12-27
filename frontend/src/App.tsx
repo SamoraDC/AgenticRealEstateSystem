@@ -8,6 +8,7 @@ import { ChatProvider } from '@/context/ChatContext';
 import HomePage from '@/pages/HomePage';
 import PropertyPage from '@/pages/PropertyPage';
 import VisitsPage from '@/pages/VisitsPage';
+import { t } from '@/texts';
 
 export default function App() {
   return (
@@ -56,7 +57,6 @@ function Shell() {
 }
 
 function NoPage() {
-  const { t } = useApp();
   return (
     <div className="py-16 text-center">
       <h1 className="mb-4 text-2xl font-bold">{t.common.noPage}</h1>
@@ -68,7 +68,7 @@ function NoPage() {
 }
 
 function Footer() {
-  const { health, t } = useApp();
+  const { health } = useApp();
   return (
     <footer className="border-t border-secondary-200 bg-white">
       {/* The space below keeps the links out of the way of the chat button */}

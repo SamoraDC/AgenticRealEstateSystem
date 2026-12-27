@@ -1,6 +1,6 @@
 """The parts that Alex, Emma and Mike have in common."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from pydantic_ai import Agent, ModelRetry, RunContext, ToolOutput
@@ -15,6 +15,7 @@ from .prompts import INSTRUCTIONS
 
 Outcome = str | Handoff | VisitDraft
 Context = RunContext[AgentDeps]
+Check = Callable[[Context, Outcome], Outcome]
 
 
 def _transfer(
@@ -74,7 +75,7 @@ _TRANSFERS: dict[AgentName, Callable[..., Handoff]] = {
 }
 
 
-def check_answer(ctx: Context, output: Any) -> Any:
+def check_answer(ctx: Context, output: Outcome) -> Outcome:
     """Send a text to the customer only if it breaks no rule. Transfers pass untouched."""
     if not isinstance(output, str):
         return output
@@ -86,15 +87,11 @@ def check_answer(ctx: Context, output: Any) -> Any:
         for part in message.parts
         if isinstance(part, ToolReturnPart)
     ]
-    reply = guardrails.tidy(output, deps.state.language)
-    problem = guardrails.review(
-        reply, seen="\n".join([deps.seen, *returned]), language=deps.state.language
-    )
+    reply = guardrails.tidy(output)
+    problem = guardrails.review(reply, seen="\n".join([deps.seen, *returned]))
     if problem is None:
         return reply
     deps.trace.guardrails.append(problem.rule)
-    if problem.rule == "language" and ctx.last_attempt:
-        return reply  # a correct answer in the wrong language is better than none
     raise ModelRetry(problem.fix)
 
 
@@ -103,11 +100,15 @@ def make_agent(
     *,
     tools: list[Callable[..., Any]],
     outputs: list[ToolOutput[Any]] | None = None,
+    checks: Sequence[Check] = (),
 ) -> Agent[AgentDeps, Outcome]:
     """Create an agent that answers with text or passes the message to a colleague.
 
     The list of tools never changes during a conversation. A transfer that makes no sense is
     refused when it is called, because hiding the tool would invalidate the provider's cache.
+
+    A refused answer can be corrected only once. The checks of the agent come first, because a
+    search that did not run explains the wrong amounts that the common check would complain about.
     """
     transfers = [
         ToolOutput(fn, name=fn.__name__) for target, fn in _TRANSFERS.items() if target != name
@@ -120,5 +121,6 @@ def make_agent(
         tools=tools,
         retries={"tools": 2, "output": 1},
     )
-    agent.output_validator(check_answer)
+    for check in (*checks, check_answer):
+        agent.output_validator(check)
     return agent

@@ -6,8 +6,8 @@ import pytest
 
 VISIT = {
     "propertyId": "prop_010",
-    "clientName": "Ana Souza",
-    "clientEmail": "ana@example.com",
+    "clientName": "Jane Smith",
+    "clientEmail": "jane@example.com",
     "clientPhone": "+1 305 555 0100",
     "preferredDate": "2026-12-29",
     "preferredTime": "10:00",
@@ -76,7 +76,8 @@ async def test_a_closed_day_says_why_and_offers_others(client) -> None:
     sunday = await slots(client, "2026-12-27")
     assert sunday["slots"] == []
     assert sunday["closedCode"] == "closed"
-    assert sunday["nextOpenDays"][0] == "2026-12-28"
+    days = sunday["nextOpenDays"]
+    assert (days[0], days[-1]) == ("2026-12-28", "2027-02-23"), "until the calendar ends"
 
 
 async def test_a_visit_cannot_be_guessed(client) -> None:

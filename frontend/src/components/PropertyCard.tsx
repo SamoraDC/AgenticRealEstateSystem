@@ -1,25 +1,23 @@
 import { CalendarPlus, MapPin, MessageCircle } from 'lucide-react';
 import { Link } from 'react-router';
-import { useApp } from '@/context/AppContext';
 import { useChat } from '@/context/ChatContext';
+import { t } from '@/texts';
 import type { Property } from '@/types/property';
 import { capital, label, money, place, summary } from '@/utils/format';
 
 const AMENITIES_SHOWN = 4;
 
 export function Rent({ listing, className = '' }: { listing: Property; className?: string }) {
-  const { t, language } = useApp();
   if (listing.price === null) return <span className={className}>{t.listing.noPrice}</span>;
   return (
     <span className={className}>
-      <strong>{money(listing.price, language)}</strong>{' '}
+      <strong>{money(listing.price)}</strong>{' '}
       <small className="font-normal text-secondary-600">{t.listing.perMonth}</small>
     </span>
   );
 }
 
 export default function PropertyCard({ listing }: { listing: Property }) {
-  const { t, language } = useApp();
   const { talkAbout } = useChat();
   const amenities = listing.amenities ?? [];
   const more = amenities.length - AMENITIES_SHOWN;
@@ -30,7 +28,7 @@ export default function PropertyCard({ listing }: { listing: Property }) {
         <Rent listing={listing} className="text-xl" />
         {listing.propertyType && (
           <span className="rounded-full bg-secondary-100 px-2.5 py-1 text-xs font-medium text-secondary-700">
-            {capital(label('types', listing.propertyType, language))}
+            {capital(label('types', listing.propertyType))}
           </span>
         )}
       </div>
@@ -43,10 +41,10 @@ export default function PropertyCard({ listing }: { listing: Property }) {
         <MapPin className="h-4 w-4 shrink-0" aria-hidden />
         {place(listing)}
       </p>
-      <p className="mt-3 text-sm">{summary(listing, language).join(' · ')}</p>
+      <p className="mt-3 text-sm">{summary(listing).join(' · ')}</p>
       <p className="mb-4 mt-2 text-sm text-secondary-600">
         {[
-          ...amenities.slice(0, AMENITIES_SHOWN).map((code) => label('amenities', code, language)),
+          ...amenities.slice(0, AMENITIES_SHOWN).map((code) => label('amenities', code)),
           ...(more > 0 ? [`+${more}`] : []),
         ].join(', ')}
       </p>

@@ -4,10 +4,11 @@ import { Link } from 'react-router';
 import { Loading, Problem } from '@/components/Feedback';
 import { useApp } from '@/context/AppContext';
 import { api, codeOf } from '@/services/api';
+import { t } from '@/texts';
 import type { Appointment } from '@/types/appointment';
-import { calendarLink, capital, clock, date } from '@/utils/format';
+import { calendarLink, clock, date } from '@/utils/format';
 
-const COLOURS: Record<Appointment['status'], string> = {
+const COLORS: Record<Appointment['status'], string> = {
   pending: 'bg-warning-100 text-warning-900',
   confirmed: 'bg-success-100 text-success-900',
   cancelled: 'bg-secondary-200 text-secondary-700',
@@ -15,7 +16,7 @@ const COLOURS: Record<Appointment['status'], string> = {
 };
 
 export default function VisitsPage() {
-  const { t, visitIds, setVisitIds } = useApp();
+  const { visitIds, setVisitIds } = useApp();
   const [visits, setVisits] = useState<Appointment[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,7 +88,6 @@ interface VisitProps {
 }
 
 function Visit({ visit, onChange, onRemove }: VisitProps) {
-  const { t, language } = useApp();
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const over = visit.status === 'cancelled' || visit.status === 'completed';
@@ -102,14 +102,9 @@ function Visit({ visit, onChange, onRemove }: VisitProps) {
     <article className="card space-y-3 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h2 className={`font-semibold ${visit.status === 'cancelled' ? 'line-through' : ''}`}>
-          {capital(
-            t.visits.when(
-              date(visit.scheduledDate, language, 'weekday'),
-              clock(visit.scheduledTime, language),
-            ),
-          )}
+          {t.visits.when(date(visit.scheduledDate, 'weekday'), clock(visit.scheduledTime))}
         </h2>
-        <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${COLOURS[visit.status]}`}>
+        <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${COLORS[visit.status]}`}>
           {t.visits.status[visit.status]}
         </span>
       </div>

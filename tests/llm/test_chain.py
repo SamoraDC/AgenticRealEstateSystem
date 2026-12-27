@@ -12,7 +12,7 @@ from openai import AsyncOpenAI
 from pydantic_ai.providers.cloudflare import CloudflareProvider
 from pydantic_ai.providers.openrouter import OpenRouterProvider
 
-from app.data import Database, LocalCatalogue, VisitBook
+from app.data import Database, LocalCatalog, VisitBook
 from app.llm import OFFLINE, ModelChain, providers
 from app.orchestration.service import ChatService
 from tests.support import NOW, settings
@@ -26,7 +26,7 @@ ALL_KEYS = {
     "cloudflare_account_id": "account",
     "nvidia_api_key": "nvidia-key",
 }
-TEXT = "Encontrei opções para você em Brickell."
+TEXT = "I found some options for you in Brickell."
 
 
 class Provider:
@@ -134,14 +134,14 @@ async def ask(**values: Any):
     chat = ChatService(
         config,
         database,
-        {"mock": LocalCatalogue()},
+        {"mock": LocalCatalog()},
         VisitBook(config, database, clock=lambda: NOW),
         chain,
     )
     await chain.open()
     try:
-        reply = await chat.start(mode="mock", language="pt")
-        reply = await chat.chat(reply.session_id, "apartamentos em Brickell")
+        reply = await chat.start(mode="mock")
+        reply = await chat.chat(reply.session_id, "apartments in Brickell")
         return reply, chat
     finally:
         await chain.close()

@@ -1,13 +1,13 @@
 import { Home } from 'lucide-react';
 import { Link, NavLink } from 'react-router';
 import { useApp } from '@/context/AppContext';
-import { languageNames, type Language } from '@/i18n';
+import { t } from '@/texts';
 import type { ApiMode } from '@/types/property';
 
 const MODES: ApiMode[] = ['mock', 'real'];
 
 export default function Header() {
-  const { t, visitIds } = useApp();
+  const { visitIds } = useApp();
   const page = ({ isActive }: { isActive: boolean }) =>
     `whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
       isActive ? 'bg-primary-50 text-primary-700' : 'text-secondary-700 hover:bg-secondary-100'
@@ -31,10 +31,7 @@ export default function Header() {
             {visitIds.length > 0 && ` (${visitIds.length})`}
           </NavLink>
         </nav>
-        <div className="flex items-center gap-3">
-          <ModeSwitch />
-          <LanguageSelect />
-        </div>
+        <ModeSwitch />
       </div>
       <SourceNotice />
     </header>
@@ -42,7 +39,7 @@ export default function Header() {
 }
 
 function ModeSwitch() {
-  const { t, mode, setMode, health } = useApp();
+  const { mode, setMode, health } = useApp();
   return (
     <div role="group" aria-label={t.source.label} className="flex rounded-lg bg-secondary-100 p-1">
       {MODES.map((option) => {
@@ -67,27 +64,9 @@ function ModeSwitch() {
   );
 }
 
-function LanguageSelect() {
-  const { t, language, setLanguage } = useApp();
-  return (
-    <select
-      aria-label={t.language}
-      value={language}
-      onChange={(event) => setLanguage(event.target.value as Language)}
-      className="rounded-lg border border-secondary-300 bg-white px-2 py-2 text-sm"
-    >
-      {Object.entries(languageNames).map(([code, name]) => (
-        <option key={code} value={code}>
-          {name}
-        </option>
-      ))}
-    </select>
-  );
-}
-
 /** Nobody should mistake a fictitious listing for a real one. */
 function SourceNotice() {
-  const { t, mode, health } = useApp();
+  const { mode, health } = useApp();
   if (!health) return null;
   const usage = health.modes.real.usage;
   return (

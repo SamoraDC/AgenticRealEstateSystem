@@ -119,7 +119,7 @@ class HealthBoard:
             error,
             ModelConnectionError | ModelRequestTimeout | ModelServerError | ModelUnavailableError,
         ):
-            return error.retry_after or 30, "the provider did not answer"
+            return error.retry_after or 30, "the provider did not respond"
         return 0, "the provider rejected one request"
 
     def _seconds_to_reset(self, provider: str) -> float:

@@ -9,7 +9,7 @@ with certainty is decided by code.
 
 ```mermaid
 flowchart TD
-    M[Message] --> P[Remove personal data, detect the language, load the state]
+    M[Message] --> P[Remove personal data, load the state]
     P --> R{Router: click, rule or current agent}
     R --> A[Agent: context, model and tools]
     A -->|answer| G{Guardrails}
@@ -39,7 +39,7 @@ that had to explain it, so the model filled the gap by itself. Now the agents sh
 | `result_ids`, `total_found` | the search | "option 2" means the same to everyone |
 | `selected_id` | the choice of a listing | the home the conversation is about |
 | `visit_draft`, `visit_ids` | the calendar and the visit form | the visit in progress and the ones requested |
-| `active_agent`, `language`, `dialogue` | the service | who answers next, and in which language |
+| `active_agent`, `dialogue` | the service | who answers next, and what was already said |
 
 Only code writes to the state. A model asks for a change by calling a tool, and the tool checks the
 request first. Before each agent works, `AgentDeps.load` reads the listings, the comparison of rents
@@ -67,7 +67,7 @@ of the provider.
 `router.py` uses the cheapest evidence that is enough:
 
 1. **A click** says what the customer wants and about which listing.
-2. **A rule** recognises requests that leave no doubt, such as "I want to visit option 2" or a
+2. **A rule** recognizes requests that leave no doubt, such as "I want to visit option 2" or a
    message made only of filters, "2 bedrooms in Austin, TX". The rules, in `app/nlu`, prefer silence
    to a guess: "apartment 2" may be a number on a door, and "the first floor" is not the first
    result.
@@ -83,15 +83,15 @@ Each request goes from what never changes to what always changes:
 
 | Layer | Size in tokens | Changes |
 |---|---|---|
-| Instructions of the agent | 450 to 550 | never |
-| Tools | 280 to 960 | never |
+| Instructions of the agent | 450 to 570 | never |
+| Tools | 280 to 980 | never |
 | Recent conversation, up to 12 messages | up to 1,200 | grows, and drops 4 messages at a time |
 | `<context>`: facts of the moment | 40 to 600 | always |
 | `<customer_message>` | short | always |
 
 The order matters because providers with prompt caching reuse an identical beginning. With the
 gpt-oss models of Groq,
-[cached tokens do not count towards the limits](https://console.groq.com/docs/prompt-caching).
+[cached tokens do not count toward the limits](https://console.groq.com/docs/prompt-caching).
 
 `context.py` gives each agent only what its job needs. Alex sees the filters and the results. Emma
 sees everything about one listing, including the words of the advertiser. Mike sees the free hours
@@ -100,7 +100,7 @@ and the address, but no amenities. Four habits make the answers better:
 - **Calculations arrive done.** The median of similar rents, the free hours of the next days and
   "next Tuesday" as a date are computed by code, because models get them wrong. The same code knows
   what was refused: "Tuesday is no good, how about Wednesday at 2pm?" is about Wednesday.
-- **Gaps have a name.** "Deposit, fees, elevator: not informed" lets a model admit what it does not
+- **Gaps have a name.** "Deposit, fees, elevator: not specified" lets a model admit what it does not
   know. When the gap is invisible, it tends to be filled. It works for searches too: RentCast does
   not publish amenities, so "with a pool" is reported as a filter that nobody could check, and never
   as something the listings have.
@@ -123,17 +123,17 @@ The harness is everything around the model that keeps a bad answer from becoming
 
 **Guardrails** (`agents/guardrails.py`) read every answer before the customer does. They look for
 internal names, amounts of money that were not in the context, visits announced as confirmed,
-comments that US fair housing rules forbid, and the wrong language. Two more checks, in
-`agents/scheduling.py`, are about what the agent did. When the customer gives a day and an hour that
-are free, asking for them again is refused. When the agent prepares a visit for a day or an hour
-that the customer did not choose, that is refused too. The model gets one chance to correct itself,
-with the reason. If it fails again, the rules answer.
+comments that US fair housing rules forbid, and answers that are not in English. Other checks are
+about what the agent did, and each agent brings its own. Alex may not announce results without a
+search. Mike may not ask again for a day and an hour that the customer has just given, offer hours
+before a listing is chosen, or prepare a visit for a time that the customer did not choose. The model
+gets one chance to correct itself, with the reason. If it fails again, the rules answer.
 
 **The rules correct the search of the model.** Free models forget the budget, read "up to 1,500" as
 a minimum, or write "2 bedrooms" as a wish that filters nothing. `correct`, in `tools/search.py`,
 makes the call agree with the message and tells the model what changed. It only does this when the
 rules understand every word of the message, because in "I make 8,000 a month and work in Brickell"
-the model knows better than they do. When Alex answers about a new filter without searching, the
+the model knows better than they do. When Alex comments on a new filter without searching, the
 answer is refused, or the filter would be forgotten. The trace shows both cases as `filters`.
 
 **Actions with consequences belong to people.** An agent can prepare a visit, but only the customer
@@ -179,7 +179,7 @@ those answers.
   similarity between answers says little about whether a visit has the right date. The chain uses
   the same providers one after the other.
 - **A vector database.** Listings are structured data: filters are exact, explainable and free.
-  Embeddings would help with wishes such as "cosy" or "good for working from home", over the
+  Embeddings would help with wishes such as "cozy" or "good for working from home", over the
   descriptions, once there are enough of them.
 - **The checkpointer of LangGraph.** Nothing pauses in the middle of a message, so the state that
   matters is the one between messages, and the application already saves it.
@@ -198,7 +198,7 @@ those answers.
 
 ## Known limits
 
-- The rules read three languages and the vocabulary of rentals. What they do not recognise goes to
-  the model, or gets an honest "I did not understand" when there is none.
+- The rules read English and the vocabulary of rentals. What they do not recognize goes to the
+  model, or gets an honest "I did not understand" when there is none.
 - The limits per client, the locks and the rests of the models live in memory, for one process.
 - Nothing tells the listing office about a visit yet.

@@ -7,7 +7,7 @@ from typing import Literal, Protocol
 from app.models import Property, SearchCriteria
 from config.settings import DataMode
 
-from .locations import areas_for, normalise, split_places, state_code
+from .locations import areas_for, normalize, split_places, state_code
 
 SortOrder = Literal["cheapest", "largest", "newest"]
 
@@ -71,10 +71,10 @@ def _within(value: float | None, low: float | None, high: float | None) -> bool:
 
 def in_place(listing: Property, city: str) -> bool:
     """Tell whether the listing is in one of the places named in ``city``."""
-    where = normalise(listing.city)
+    where = normalize(listing.city)
     for place in split_places(city):
-        areas = {normalise(area) for area in areas_for(place)}
-        if where in areas or (not areas and normalise(place) == where):
+        areas = {normalize(area) for area in areas_for(place)}
+        if where in areas or (not areas and normalize(place) == where):
             return True
     return False
 

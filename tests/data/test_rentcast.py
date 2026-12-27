@@ -139,7 +139,7 @@ async def test_no_results_is_not_an_error(source, api) -> None:
         (403, "refused the API key", 1),
         (429, "too many requests", 1),
         (500, "having problems", 1),
-        (httpx.ReadTimeout("slow"), "did not answer in time", 1),
+        (httpx.ReadTimeout("slow"), "did not respond in time", 1),
         (httpx.ConnectError("down"), "could not be reached", 0),
     ],
 )

@@ -78,7 +78,7 @@ class Settings(BaseSettings):
     session_ttl_hours: int = Field(72, ge=1)
     chat_messages_per_minute: int = Field(20, ge=1)
 
-    # Listings: "mock" is the local catalogue, "real" is RentCast
+    # Listings: "mock" is the local catalog, "real" is RentCast
     data_mode: DataMode = "mock"
     rentcast_api_key: Secret = None
     rentcast_base_url: str = "https://api.rentcast.io/v1"

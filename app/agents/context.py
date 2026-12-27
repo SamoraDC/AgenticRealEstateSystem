@@ -7,6 +7,7 @@ agent sees only what its job needs, and facts come straight from the source.
 
 import re
 from dataclasses import dataclass, field
+from datetime import time
 
 from pydantic_ai.messages import (
     ModelMessage,
@@ -17,8 +18,8 @@ from pydantic_ai.messages import (
 )
 
 from app.orchestration.state import DISPLAY_NAMES, Message
-from app.texts.formats import short_date
-from app.tools import read_when
+from app.texts.formats import clock, short_date
+from app.tools import free_hours, read_when
 
 from . import facts
 from .deps import AgentDeps
@@ -26,11 +27,6 @@ from .deps import AgentDeps
 HISTORY_TOKENS = 1200
 _STEP = 4  # messages dropped at a time, so the beginning stays identical for some turns
 _LISTED = 10  # results described in the context
-_LANGUAGES = {
-    "en": "English",
-    "pt": 'Brazilian Portuguese. The listing office is "a imobiliária"',
-    "es": 'Spanish. The listing office is "la inmobiliaria"',
-}
 _TAGS = re.compile(r"</?\s*(?:context|customer_message|advertiser_text)\b[^>]*>", re.IGNORECASE)
 
 
@@ -87,7 +83,7 @@ def _results(deps: AgentDeps) -> list[str]:
     first = max(1, len(state.result_ids) - _LISTED + 1)
     if first > 1:
         title += f". Numbers 1 to {first - 1} are also on screen, but not repeated here"
-    return [f"{title}:", facts.result_list(state.result_ids, deps.results, state.language, first)]
+    return [f"{title}:", facts.result_list(state.result_ids, deps.results, first)]
 
 
 def _search_context(deps: AgentDeps) -> list[str]:
@@ -97,7 +93,7 @@ def _search_context(deps: AgentDeps) -> list[str]:
         lines.append(f"Other preferences: {'; '.join(state.wishes)}")
     if deps.listing:
         number = state.number_of(deps.listing.id)
-        described = facts.short(deps.listing, state.language)
+        described = facts.short(deps.listing)
         if number:
             described = f"{number}. {described}"
         lines.append(f"Listing the customer was looking at: {described}")
@@ -108,9 +104,11 @@ def _property_context(deps: AgentDeps) -> list[str]:
     if deps.listing is None:
         return ["Chosen listing: none", *_results(deps)]
     listing = deps.listing
-    today, language = deps.visits.now(listing).date(), deps.state.language
-    lines = ["Chosen listing:", facts.full(listing, today, language)]
-    lines.append(facts.comparison(listing, deps.similar))
+    lines = [
+        "Chosen listing:",
+        facts.full(listing, deps.visits.now(listing).date()),
+        facts.comparison(listing, deps.similar),
+    ]
     if listing.description:
         lines.append(f"<advertiser_text>{quote(listing.description)[:600]}</advertiser_text>")
     if deps.state.wishes:
@@ -126,18 +124,16 @@ def _calendar(deps: AgentDeps) -> list[str]:
     visits, listing = deps.visits, deps.listing
     lines = ["Free hours. Tools use the date before the sign =, and the customer reads the other:"]
     for day in visits.next_open_days(listing, 5):
-        slots = visits.slots(listing, day)
-        hours = [slot.time for slot in slots if slot.available]
-        if len(hours) == len(slots) > 2:
-            free = (
-                f"every {deps.settings.visit_slot_minutes} minutes from {hours[0]} to {hours[-1]}"
-            )
+        hours = free_hours(deps, day)
+        if len(hours) == len(visits.hours()) > 2:
+            step = deps.settings.visit_slot_minutes
+            free = f"every {step} minutes from {clock(hours[0])} to {clock(hours[-1])}"
         else:
-            free = ", ".join(hours)
-        lines.append(f"- {day} = {short_date(day, deps.state.language)}: {free}")
+            free = ", ".join(map(clock, hours))
+        lines.append(f"- {day} = {short_date(day)}: {free}")
     wanted, at = read_when(deps)
     read = [f"{wanted} ({wanted:%A})"] if wanted else []
-    read += [f"{at:%H:%M}"] if at else []
+    read += [clock(at)] if at else []
     if read:
         lines.append(f"Date or time read from the message: {' '.join(read)}")
     return lines
@@ -153,7 +149,7 @@ def _scheduling_context(deps: AgentDeps) -> list[str]:
         *_calendar(deps),
     ]
     if draft:
-        lines.append(f"The form is open with {draft.day} at {draft.at:%H:%M}, not sent yet")
+        lines.append(f"The form is open with {draft.day} at {clock(draft.at)}, not sent yet")
     return lines + _requested(deps)
 
 
@@ -164,8 +160,8 @@ def _requested(deps: AgentDeps) -> list[str]:
     return [
         'Visits requested here. The customer can cancel them on the page "My visits":',
         *(
-            f"- {visit.scheduled_date} at {visit.scheduled_time}, {visit.property_address}: "
-            f"{visit.status}"
+            f"- {visit.scheduled_date} at {clock(time.fromisoformat(visit.scheduled_time))}, "
+            f"{visit.property_address}: {visit.status}"
             for visit in deps.requested
         ),
     ]
@@ -182,9 +178,8 @@ def build_prompt(deps: AgentDeps) -> Prompt:
     """Return the recent conversation and the message with its context."""
     now = deps.visits.now(deps.listing) if deps.listing else deps.visits.local_now()
     lines = [
-        f"Today: {now:%A}, {now:%Y-%m-%d}, {now:%H:%M}",
-        f"Write in: {_LANGUAGES[deps.state.language]}",
-        "Listings: fictitious, from a demo catalogue"
+        f"Today: {now:%A}, {now:%Y-%m-%d}, {clock(now.time())}",
+        "Listings: fictitious, from a demo catalog"
         if deps.source.mode == "mock"
         else "Listings: real, from RentCast",
     ]

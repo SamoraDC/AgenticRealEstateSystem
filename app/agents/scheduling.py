@@ -1,11 +1,13 @@
 """Mike prepares visits."""
 
-from datetime import date, time
+from datetime import date
 
 from pydantic_ai import ModelRetry, ToolOutput
 
 from app.data import VisitProblem
+from app.nlu import parse_time
 from app.orchestration.state import VisitDraft
+from app.texts.formats import clock
 from app.tools import doubt, free_hours, propose_visit, read_when
 
 from .base import Context, Outcome, make_agent
@@ -35,7 +37,7 @@ async def check_day(ctx: Context, day: date) -> str:
         call.result = f"{len(hours)} free hours"
     if not hours:
         return f"No hour is free on {day:%A}, {day}."
-    return f"Free on {day:%A}, {day}: {', '.join(f'{hour:%H:%M}' for hour in hours)}."
+    return f"Free on {day:%A}, {day}: {', '.join(map(clock, hours))}."
 
 
 def prepare_visit(ctx: Context, day: date, hour: str) -> VisitDraft:
@@ -44,12 +46,15 @@ def prepare_visit(ctx: Context, day: date, hour: str) -> VisitDraft:
     Args:
         ctx: The current run.
         day: The day, as YYYY-MM-DD.
-        hour: The hour in the 24-hour clock, as HH:MM.
+        hour: The hour, such as "2:00 PM".
     """
     deps = ctx.deps
     with deps.trace.tool(deps.agent, "prepare_visit", {"day": str(day), "hour": hour}) as call:
+        at = parse_time(f"at {hour}")
+        if at is None:
+            call.result = "invalid hour"
+            raise ModelRetry('Write only the hour, for example "2:00 PM".')
         try:
-            at = time.fromisoformat(hour)
             if deps.listing:
                 deps.visits.check(deps.listing, day, at)
             # The model has one chance to think again. If it insists, it may know better than the
@@ -62,19 +67,10 @@ def prepare_visit(ctx: Context, day: date, hour: str) -> VisitDraft:
         except VisitProblem as problem:
             call.result = problem.code
             raise ModelRetry(f"{problem} Offer the customer a free hour.") from problem
-        except ValueError as error:
-            call.result = "invalid hour"
-            raise ModelRetry("Write the hour as HH:MM, for example 14:00.") from error
         call.result = "form ready"
     return draft
 
 
-scheduling_agent = make_agent(
-    "scheduling_agent", tools=[check_day], outputs=[ToolOutput(prepare_visit, name="prepare_visit")]
-)
-
-
-@scheduling_agent.output_validator
 def offer_real_hours(ctx: Context, output: Outcome) -> Outcome:
     """Refuse days and hours in a text when there is no listing to take them from."""
     deps = ctx.deps
@@ -84,7 +80,6 @@ def offer_real_hours(ctx: Context, output: Outcome) -> Outcome:
     raise ModelRetry(_WHICH_ONE)
 
 
-@scheduling_agent.output_validator
 def use_the_hour(ctx: Context, output: Outcome) -> Outcome:
     """Refuse a text when the customer has just given a day and an hour that are free.
 
@@ -103,5 +98,13 @@ def use_the_hour(ctx: Context, output: Outcome) -> Outcome:
         return output
     deps.trace.guardrails.append("visit")
     raise ModelRetry(
-        f"The customer asked for {day} at {at:%H:%M}, which is free. Call prepare_visit."
+        f"The customer asked for {day} at {clock(at)}, which is free. Call prepare_visit."
     )
+
+
+scheduling_agent = make_agent(
+    "scheduling_agent",
+    tools=[check_day],
+    outputs=[ToolOutput(prepare_visit, name="prepare_visit")],
+    checks=[offer_real_hours, use_the_hour],
+)

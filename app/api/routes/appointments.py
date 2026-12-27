@@ -29,7 +29,7 @@ async def available_slots(
     day: Annotated[date, Query(alias="date")],
     mode: DataMode = "mock",
 ) -> ApiResponse[DaySlots]:
-    """Return the hours of a day in the time zone of the property."""
+    """Return the hours of a day, in the time zone of the property, and the days with free ones."""
     listing = await _listing(app, property_id, mode)
     closed = app.visits.why_closed(listing, day)
     return ApiResponse(
@@ -38,7 +38,7 @@ async def available_slots(
             timezone=str(app.visits.zone(listing)),
             closed_code=closed.code if closed else None,
             closed_reason=str(closed) if closed else None,
-            next_open_days=[str(d) for d in app.visits.next_open_days(listing, 5, start=day)],
+            next_open_days=[str(open_day) for open_day in app.visits.next_open_days(listing)],
         )
     )
 

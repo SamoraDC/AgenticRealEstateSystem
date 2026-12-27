@@ -1,4 +1,4 @@
-"""Local catalogue used in demo mode: 223 fictitious listings around Miami."""
+"""Local catalog used in demo mode: 223 fictitious listings around Miami."""
 
 import json
 from collections.abc import Iterable
@@ -9,7 +9,7 @@ from typing import Any
 from app.models import Property, SearchCriteria
 from config.settings import DataMode
 
-from .locations import CATALOGUE_AREAS
+from .locations import CATALOG_AREAS
 from .source import cheapest_first, is_similar, matches
 
 FIXTURE = Path(__file__).parent / "fixtures" / "properties.json"
@@ -24,7 +24,7 @@ def _to_property(row: dict[str, Any]) -> Property:
         city=city,
         state=state,
         zip_code=zip_code,
-        county=CATALOGUE_AREAS[city][1] if city in CATALOGUE_AREAS else None,
+        county=CATALOG_AREAS[city][1] if city in CATALOG_AREAS else None,
         latitude=row["latitude"],
         longitude=row["longitude"],
         property_type=row["property_type"],
@@ -39,16 +39,16 @@ def _to_property(row: dict[str, Any]) -> Property:
         amenities=row["amenities"],
         pet_policy=row["pet_policy"],
         utilities_included=row["utilities_included"],
-        source="catalogue",
+        source="catalog",
     )
 
 
-class LocalCatalogue:
+class LocalCatalog:
     """Listings read once from a JSON file and kept in memory."""
 
     mode: DataMode = "mock"
     costs_quota = False
-    areas = tuple(CATALOGUE_AREAS)
+    areas = tuple(CATALOG_AREAS)
 
     def __init__(self, path: Path = FIXTURE) -> None:
         self._path = path
