@@ -86,7 +86,7 @@ def new_chat(settings: Settings, chain: ModelChain) -> ChatService:
 def _check(step: Step, reply: ChatReply, state: ConversationState) -> list[str]:
     wrong = []
     text = plain(reply.message.content)
-    if reply.message.agent != step.agent:
+    if step.agent and reply.message.agent != step.agent:
         wrong.append(f"answered by {reply.message.agent}, expected {step.agent}")
     for name, expected in step.criteria.items():
         if (found := getattr(state.criteria, name)) != expected:

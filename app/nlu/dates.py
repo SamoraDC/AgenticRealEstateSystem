@@ -71,12 +71,54 @@ _MOVED = re.compile(
 )
 
 
+# People dictate "às duas da tarde", "at ten" or "a las tres y media"
+_HOUR_WORDS = {
+    word: str(hour)
+    for numbers in (
+        "uma duas tres quatro cinco seis sete oito nove dez onze doze",
+        "una dos tres cuatro cinco seis siete ocho nueve diez once doce",
+        "one two three four five six seven eight nine ten eleven twelve",
+    )
+    for hour, word in enumerate(numbers.split(), 1)
+}
+_WORD = "|".join(_HOUR_WORDS)
+_DAY_NAMES = (
+    r"segunda|terca|quarta|quinta|sexta|sabado|domingo|feira|amanha|hoje|lunes|martes|miercoles|"
+    r"jueves|viernes|manana|hoy|\w+day|tomorrow"
+)
+# "As duas" also means "both of them". It is an hour with the accent of "às" (written here as
+# "as_"), after the name of a day, or before a part of the day.
+_HOUR_IN_WORDS = re.compile(
+    rf"(?P<lead>\b(?:as_|a las?|half past|(?:depois|antes|a partir) das|after|before|"
+    rf"(?:despues|antes|a partir) de las|"
+    rf"(?<!look )(?<!looking )at(?! once)|(?:{_DAY_NAMES}) as) )(?P<alone>{_WORD})"
+    r"(?=\s*(?:$|[,.;:!?)]|(?:thirty|e|y|and|ou|o|or|no|na|en|em|on|de|para|por|if|se|si|"
+    rf"{_DAY_NAMES})\b))"
+    rf"|\b(?P<word>{_WORD})(?=\s*(?:horas|hs?|hrs|o'?clock|am|pm|e meia|y media|thirty|"
+    r"(?:da|de la|in the) (?:manha|manana|morning|tarde|afternoon|evening|noite|noche))\b)"
+)
+
+
+_BETWEEN_WORDS = re.compile(rf"\b(entre l?as )({_WORD})( (?:e|y)(?: l?as)? )({_WORD})\b")
+
+
+def _in_digits(message: str) -> str:
+    """Return the plain message with its hours in digits: "às duas e meia" becomes "as 2 e meia"."""
+    text = plain(re.sub(r"\b[àá]s?(?=\s)", "as_", message.lower()))
+    text = text.replace("a.m.", "am").replace("p.m.", "pm").replace("24/7", " ")
+    text = _BETWEEN_WORDS.sub(lambda m: m[1] + _HOUR_WORDS[m[2]] + m[3] + _HOUR_WORDS[m[4]], text)
+    text = _HOUR_IN_WORDS.sub(
+        lambda m: (m["lead"] or "") + _HOUR_WORDS[m["alone"] or m["word"]], text
+    )
+    return re.sub(r"(\d) thirty\b", r"\1:30", text).replace("as_", "as")
+
+
 def _when(message: str) -> str:
     """Return the message without the days and hours that the customer does not want.
 
     "Terça não dá, pode ser quarta?" is about Wednesday, and so is "mudar de terça para quarta".
     """
-    text = plain(message).replace("a.m.", "am").replace("p.m.", "pm").replace("24/7", " ")
+    text = _in_digits(message)
     text = re.sub(r"\b(?:meio[- ]dia|noon|mediodia)\b", "12h", text)
     text = _MOVED.sub(" ", text)
     if _REFUSED.search(text):

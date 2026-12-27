@@ -4,8 +4,8 @@ The agents and the offline replies use the same functions, so both obey the same
 """
 
 from .handoff import CannotHandOver, Handoff, hand_over, resolve_listing
-from .search import FilterName, SearchReport, SearchRequest, run_search
-from .visits import free_hours, propose_visit, read_when
+from .search import FilterName, SearchReport, SearchRequest, correct, run_search
+from .visits import doubt, free_hours, propose_visit, read_when
 
 __all__ = [
     "CannotHandOver",
@@ -13,6 +13,8 @@ __all__ = [
     "Handoff",
     "SearchReport",
     "SearchRequest",
+    "correct",
+    "doubt",
     "free_hours",
     "hand_over",
     "propose_visit",

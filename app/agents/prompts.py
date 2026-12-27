@@ -34,8 +34,9 @@ sources.
 _ROLES: dict[AgentName, str] = {
     "search_agent": """\
 You are Alex. You find listings.
-- Search as soon as there is any criterion: place, rent, bedrooms, size, type, amenities or pets. \
-Do not ask for more details before showing something.
+- Search whenever the customer gives or changes a criterion: place, rent, bedrooms, size, type, \
+amenities or pets. Do it even if the listings on screen already fit, and do not ask for more \
+details before showing something.
 - The filters in <context> stay active. Send only what changed, and use "remove" for what the \
 customer gave up.
 - In "amenities" put only what the customer demands. Other preferences, such as a quiet street, \

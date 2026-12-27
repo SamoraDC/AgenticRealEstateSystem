@@ -1,15 +1,16 @@
 """Search of listings, built on the filters the customer already gave."""
 
 from dataclasses import dataclass, field
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, Field
 
 from app.agents.deps import AgentDeps
-from app.data.locations import areas_for, split_places
+from app.data.locations import areas_for, normalise, split_places
 from app.data.source import SortOrder, in_order, unverified_filters
 from app.models import Amenity, Property, PropertyType, SearchCriteria
 from app.models.property import Pet
+from app.nlu import fully_read, parse_search, plain
 
 PAGE = 5
 MAX_WISHES = 6
@@ -46,7 +47,7 @@ class SearchRequest(BaseModel):
     min_bathrooms: float | None = None
     min_square_footage: int | None = None
     max_square_footage: int | None = None
-    property_type: PropertyType | None = None
+    property_type: PropertyType | None = Field(None, description='"Apartment" also finds condos')
     amenities: list[Amenity] | None = Field(
         None, description="Only what the customer cannot live without. Replaces the current list"
     )
@@ -58,7 +59,9 @@ class SearchRequest(BaseModel):
     )
     start_over: bool = Field(False, description="Forget all current filters first")
     wishes: list[str] | None = Field(
-        None, description="Preferences no filter covers, in a few words each"
+        None,
+        description="Preferences that no other field covers, in a few words each. Never a place, "
+        "a rent or a number of rooms",
     )
 
 
@@ -88,6 +91,77 @@ class SearchReport:
         return SearchCriteria(**applied), SearchCriteria(
             **self.criteria.model_dump(include=missing)
         )
+
+
+def correct(
+    current: SearchCriteria, request: SearchRequest, message: str
+) -> tuple[SearchRequest, SearchCriteria]:
+    """Make the request of the model agree with the message, and return apart what changed.
+
+    Free models forget the budget, read "up to 1,500" as a minimum or send "2 bedrooms" as a wish.
+    The rules correct them only when they understand every word of the message. In "I make 8,000 a
+    month and work in Brickell" the model knows better.
+    """
+    if request.more:
+        return request, SearchCriteria()
+    wishes = request.wishes or []
+    sent = request.model_dump(include=set(SearchCriteria.model_fields), exclude_none=True)
+    in_use = {} if request.start_over else current.active()
+    stated = parse_search(message) if fully_read(message) else {}
+    if "amenities" in stated:
+        stated["amenities"] = list(dict.fromkeys(in_use.get("amenities", []) + stated["amenities"]))
+    wished: dict[str, Any] = {}
+    for wish in filter(fully_read, wishes):
+        wished |= parse_search(wish)
+
+    fixed: dict[str, Any] = {}
+    for name, fields in _FIELDS.items():
+        said, hinted, chosen, kept = (
+            {key: values[key] for key in fields if key in values}
+            for values in (stated, wished, sent, in_use)
+        )
+        if name in request.remove:
+            continue
+        if said and not _same(name, said, chosen or kept):
+            fixed |= dict.fromkeys(chosen) | said
+        elif not said and not chosen and hinted != kept and name not in ("amenities", "pets"):
+            fixed |= hinted  # a number of rooms is never just a wish, but a pool may be
+    if area := _named_area(request.city, [message, *wishes]):
+        fixed["city"] = area
+    filters = {key: value for key, value in (sent | fixed).items() if value is not None}
+    wishes = [wish for wish in wishes if not _repeats(wish, filters)]
+    changed = SearchCriteria(**{key: value for key, value in fixed.items() if value is not None})
+    return request.model_copy(update=fixed | {"wishes": wishes or None}), changed
+
+
+def _areas(city: str | None) -> set[str]:
+    return set().union(*map(areas_for, split_places(city or "")))
+
+
+def _same(name: FilterName, said: dict[str, Any], other: dict[str, Any]) -> bool:
+    if name == "place":  # "Austin" and "Austin, TX" are one place that the catalogue does not know
+        known = _areas(said["city"])
+        return "city" in other and (not known or known == _areas(other["city"]))
+    if name == "amenities":
+        return set(said["amenities"]) == set(other.get("amenities", []))
+    return said == other
+
+
+def _named_area(city: str | None, texts: list[str]) -> str | None:
+    """Return the area that was named, when the model sent only the city around it."""
+    if not city or any(normalise(city) in plain(text) for text in texts):
+        return None
+    for text in texts:
+        named = parse_search(text).get("city")
+        if (areas := _areas(named)) and areas < _areas(city):
+            return str(named)
+    return None
+
+
+def _repeats(wish: str, filters: dict[str, Any]) -> bool:
+    """Tell whether a wish such as "2 bedrooms" says nothing that the filters do not."""
+    found = parse_search(wish) if fully_read(wish) else {}
+    return bool(found) and all(filters.get(key) == value for key, value in found.items())
 
 
 def merge(current: SearchCriteria, request: SearchRequest) -> SearchCriteria:

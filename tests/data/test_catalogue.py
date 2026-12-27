@@ -56,6 +56,14 @@ async def test_similar_listings_have_the_same_area_type_and_bedrooms() -> None:
     }
 
 
+async def test_who_asks_for_an_apartment_also_sees_the_condos() -> None:
+    source = LocalCatalogue()
+    apartments = await source.search(SearchCriteria(city="Brickell", property_type="Apartment"))
+    assert {p.property_type for p in apartments} == {"Apartment", "Condo"}
+    condos = await source.search(SearchCriteria(city="Brickell", property_type="Condo"))
+    assert {p.property_type for p in condos} == {"Condo"}
+
+
 def test_impossible_ranges_are_refused() -> None:
     with pytest.raises(ValueError, match="minimum price is greater"):
         SearchCriteria(min_price=3000, max_price=1000)

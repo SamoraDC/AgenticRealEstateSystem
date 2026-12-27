@@ -1,5 +1,8 @@
 """Listings and filters written for a model: compact, in English, with gaps made explicit.
 
+Sizes, types and amenities come in the unit and in the words of the customer, the same ones that the
+cards on the screen use, so that the model converts and translates nothing.
+
 "not informed" matters as much as the facts. A model that sees a gap named can admit it, while a
 model that sees nothing tends to fill it.
 """
@@ -9,7 +12,17 @@ from datetime import date
 from statistics import median
 
 from app.models import Property, SearchCriteria
-from app.texts.formats import PETS, name
+from app.nlu import Language
+from app.texts.formats import (
+    AMENITIES,
+    PETS,
+    SQUARE_METRES_IN_A_FOOT,
+    TYPES,
+    UTILITIES,
+    Text,
+    area,
+    name,
+)
 
 UNKNOWN = "not informed"
 
@@ -31,73 +44,76 @@ def _rooms(count: float | None, name: str) -> str:
     return f"{count:g} {name}{'' if count == 1 else 's'}"
 
 
-def pets(listing: Property) -> str:
-    """Return the pet policy in plain words."""
-    if listing.pet_policy is None:
+def _names(table: dict[str, Text], codes: list[str] | None, language: Language) -> str:
+    if codes is None:
         return UNKNOWN
-    return name(PETS, listing.pet_policy, "en")
+    return ", ".join(name(table, code, language) for code in codes) or "none"
 
 
-def _amenities(listing: Property) -> str:
-    return UNKNOWN if listing.amenities is None else _words(listing.amenities) or "none"
+def _pets(listing: Property, language: Language) -> str:
+    return _names(PETS, [listing.pet_policy] if listing.pet_policy else None, language)
 
 
-def short(listing: Property) -> str:
+def _type(listing: Property, language: Language) -> str:
+    return name(TYPES, listing.property_type, language) if listing.property_type else UNKNOWN
+
+
+def short(listing: Property, language: Language) -> str:
     """Return the facts that let someone choose between listings, in one line."""
     parts = [
         listing.formatted_address,
         f"{usd(listing.price)}/month",
         _rooms(listing.bedrooms, "bedroom"),
         _rooms(listing.bathrooms, "bathroom"),
-        f"{listing.square_footage:,.0f} sq ft" if listing.square_footage else f"size {UNKNOWN}",
-        listing.property_type or f"type {UNKNOWN}",
-        f"pets: {pets(listing)}",
-        f"amenities: {_amenities(listing)}",
+        area(listing.square_footage, language) if listing.square_footage else f"size {UNKNOWN}",
+        f"type: {_type(listing, language)}",
+        f"pets: {_pets(listing, language)}",
+        f"amenities: {_names(AMENITIES, listing.amenities, language)}",
     ]
     return " | ".join(parts)
 
 
-def one_line(number: int, listing: Property) -> str:
+def one_line(number: int, listing: Property, language: Language) -> str:
     """Return a listing with the number that the customer sees."""
-    return f"{number}. {short(listing)}"
+    return f"{number}. {short(listing, language)}"
 
 
-def result_list(ids: list[str], known: Mapping[str, Property], first: int = 1) -> str:
+def result_list(
+    ids: list[str], known: Mapping[str, Property], language: Language, first: int = 1
+) -> str:
     """Return the numbered results. A listing that disappeared keeps its number."""
     return "\n".join(
-        one_line(number, known[key]) if key in known else f"{number}. no longer available"
+        one_line(number, known[key], language) if key in known else f"{number}. no longer available"
         for number, key in enumerate(ids[first - 1 :], first)
     )
 
 
-def full(listing: Property, today: date) -> str:
+def full(listing: Property, today: date, language: Language) -> str:
     """Return everything the source says about a listing, and what it does not say."""
-    size = f"{listing.square_footage:,.0f} sq ft" if listing.square_footage else UNKNOWN
+    size = area(listing.square_footage, language) if listing.square_footage else UNKNOWN
     if listing.available_from is None:
         available = UNKNOWN
     elif listing.available_from <= today:
         available = "now"
     else:
         available = f"from {listing.available_from:%B %d, %Y}"
-    per_foot = (
-        f" (${listing.price / listing.square_footage:.2f} per sq ft)"
-        if listing.price and listing.square_footage
-        else ""
-    )
-    if listing.utilities_included is None:
-        utilities = UNKNOWN
-    else:
-        utilities = _words(listing.utilities_included) or "none"
+    each = ""
+    if listing.price and listing.square_footage:
+        per_foot = listing.price / listing.square_footage
+        each = f" (${per_foot:.2f} per sq ft)"
+        if language != "en":
+            each = f" (${per_foot / SQUARE_METRES_IN_A_FOOT:.2f} per m²)"
     lines = [
         f"Address: {listing.formatted_address}",
-        f"Rent: {usd(listing.price)}/month{per_foot}",
-        f"Type: {listing.property_type or UNKNOWN}",
+        f"Rent: {usd(listing.price)}/month{each}",
+        f"Type: {_type(listing, language)}",
         f"Rooms: {_rooms(listing.bedrooms, 'bedroom')}, {_rooms(listing.bathrooms, 'bathroom')}",
         f"Size: {size}",
         f"Built in: {listing.year_built or UNKNOWN}",
-        f"Amenities: {_amenities(listing)}",
-        f"Pets: {pets(listing)}",
-        f"Utilities included in the rent: {utilities}",
+        f"Amenities: {_names(AMENITIES, listing.amenities, language)}",
+        f"Pets: {_pets(listing, language)}",
+        "Utilities included in the rent: "
+        f"{_names(UTILITIES, listing.utilities_included, language)}",
         f"Lease: {f'{listing.lease_months} months' if listing.lease_months else UNKNOWN}",
         f"Available: {available}",
         f"Days on the market: {UNKNOWN if listing.days_on_market is None else listing.days_on_market}",
@@ -145,8 +161,8 @@ def filters(criteria: SearchCriteria) -> str:
     place = ", ".join(filter(None, (criteria.city, criteria.state)))
     if place:
         found.append(f"place {place}")
-    if criteria.property_type:
-        found.append(f"type {criteria.property_type}")
+    if criteria.property_types:
+        found.append(f"type {' or '.join(criteria.property_types)}")
     for field, label, unit, prefix in (
         ("price", "rent", "", "$"),
         ("bedrooms", "bedrooms", "", ""),

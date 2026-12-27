@@ -20,13 +20,14 @@ _DIGITS = r"\d{1,3}(?:[.,]\d{3}){1,2}(?!\d|[.,]\d{3})|\d{1,7}(?:[.,]\d{1,2})?(?!
 _MONEY = rf"(?P<cur>(?:us|r)?\$|usd)?\s*(?P<num>{_DIGITS})\s*(?P<mult>k\b|mil\b|thousand\b)?"
 _NOT_MONEY = r"(?!\s*(?:\+|quarto|dormi|suite|bed|bath|banheiro|bano|habitaci|recamara|cuarto|br\b|bd\b|ba\b|sq|pes\b|pies\b|m2|metro|\d|h\b|:|/))"
 
-_AT_MOST = r"(?:ate|no maximo|maximo(?: de)?|menos (?:de|que)|abaixo de|under|below|up to|at most|max(?:imum)?(?: of)?|less than|no more than|hasta|como maximo|por debajo de|teto de|(?:budget|orcamento|presupuesto)(?: (?:is|of|e|es|de))*)"
+_AT_MOST = r"(?:ate|no maximo|maximo(?: de)?|menos (?:de|que)|abaixo de|under|below|up to|at most|max(?:imum)?(?: of)?|less than|no more than|hasta|como maximo|por debajo de|teto de|(?:(?:my|our|meu|nosso|mi|nuestro) )?(?:budget|orcamento|presupuesto)(?: (?:is|of|e|es|de))*)"
 _AT_LEAST = r"(?:a partir de|acima de|mais (?:de|que)|no minimo|minimo(?: de)?|pelo menos|over|above|more than|at least|minimum(?: of)?|desde|mas de|por encima de|al menos|como minimo)"
 
 _ROOM = r"(?:bed(?:room)?s?|br|bd|quartos?|dormitorios?|suites?|habitaci(?:on|ones)|recamaras?|cuartos?)\b"
 _BATH = r"(?:bath(?:room)?s?|ba|banheiros?|banos?)\b"
 _NUMBER = rf"\d{{1,2}}|{'|'.join(_NUMBERS)}"
 _COUNT = rf"(?P<count>{_NUMBER})[\s-]*(?P<more>\+|ou mais|or more|o mas)?"
+_OR_MORE = r"(?:\s+(?:ou mais|or more|and up|o mas)\b(?! d[eo] | que | than ))"
 _RANGE = rf"\b({_NUMBER})\s*(?:-|a|ou|or|o|to|e|and|y)\s*({_NUMBER})[\s-]*"
 
 _TYPES = [
@@ -38,6 +39,10 @@ _TYPES = [
     (r"houses?|casas?(?! dos? \d)|chalets?", "House"),
     (r"apartments?|apartamentos?|aptos?|apts?|flats?|pisos? en|departamentos?", "Apartment"),
 ]
+
+# "Apartamento ou casa" leaves the type open. "Studio apartment" does not.
+_KIND = rf"(?:{'|'.join(words for words, _ in _TYPES)})"
+_EITHER = rf"\b{_KIND}\s+(?:ou|or|o|e|and|y)\s+(?:(?:uma?|an?|una?)\s+)?{_KIND}\b"
 
 AMENITY_WORDS = [
     (r"piscina|pool", "pool"),
@@ -77,6 +82,12 @@ _DENIED = re.compile(
     r"(?:(?!\b(?:mas|but|pero|com|with|con|quero|want|quiero)\b)[^,.;])*|\bno )$"
 )
 
+# "Ganho 8 mil" and "hoje pago 3 mil" are not the rent that the customer is looking for.
+_NOT_A_BUDGET = re.compile(
+    r"\b(?:ganho|ganhamos|recebo|recebemos|renda|salario|pago|pagamos|pagando|custava|"
+    r"earn|income|salary|(?:i|we) (?:make|pay)|paying|gano|ganamos|cobro|ingresos?|sueldo)\b[^,.;]*$"
+)
+
 _DOGS = r"cachorros?|cao|caes|dogs?|perros?|pets?|mascotas?|animais"
 _CATS = r"gatos?|cats?"
 
@@ -84,6 +95,7 @@ _AREAS = {plain(area): area for area in CATALOGUE_AREAS}
 _AREAS |= {plain(city): city for city, _ in CATALOGUE_AREAS.values()}
 _AREAS["downtown"] = "Downtown Miami"
 _AREA_NAMES = sorted(_AREAS, key=len, reverse=True)
+_AREA = rf"(?:{'|'.join(_AREA_NAMES)})"
 _WIDE = r"greater miami|miami area|south florida|sul da florida|regiao de miami|grande miami|sur de florida|gran miami|area de miami"
 
 
@@ -144,7 +156,8 @@ def _price(text: str) -> dict[str, int]:
             found[name] = value
     if not found:
         for match in re.finditer(rf"(?<![\w.,#]){money}", text):
-            if (value := _amount(match, alone=True)) is not None:
+            value = _amount(match, alone=True)
+            if value is not None and not _NOT_A_BUDGET.search(text[: match.start()]):
                 return {"max_price": value}
     return found
 
@@ -159,13 +172,13 @@ def _count(text: str, unit: str) -> tuple[int | None, int | None]:
         low, high = sorted((_number(between[1]), _number(between[2])))
         return low, high
     limit = rf"(?:\b(?:(?P<least>{_AT_LEAST})|(?P<most>{_AT_MOST}))\s*)?"
-    match = re.search(rf"{limit}\b{_COUNT}\s*{unit}", text)
+    match = re.search(rf"{limit}\b{_COUNT}\s*{unit}(?P<after>{_OR_MORE})?", text)
     if not match:
         return None, None
     value = _number(match["count"])
     if match["most"]:
         return None, value
-    return value, None if match["least"] or match["more"] else value
+    return value, None if match["least"] or match["more"] or match["after"] else value
 
 
 def _size(text: str) -> dict[str, int]:
@@ -206,10 +219,11 @@ def parse_search(message: str) -> dict[str, Any]:
     limits = {"min_bedrooms": low, "max_bedrooms": high, "min_bathrooms": baths}
     found |= {name: value for name, value in limits.items() if value is not None}
     found |= _size(text)
-    for pattern, kind in _TYPES:
-        if _asked(text, pattern):
-            found["property_type"] = kind
-            break
+    kind = next((kind for words, kind in _TYPES if _asked(text, words)), None)
+    if kind and not re.search(_EITHER, text):
+        found["property_type"] = kind
+        if kind == "Studio":  # it has no separate bedroom to count
+            found = {key: value for key, value in found.items() if "bedrooms" not in key}
     if amenities := [name for pattern, name in AMENITY_WORDS if _asked(text, pattern)]:
         found["amenities"] = amenities
     if _asked(text, _DOGS):
@@ -221,26 +235,54 @@ def parse_search(message: str) -> dict[str, Any]:
 
 _LIMIT = rf"(?P<limit>\b(?:{_AT_MOST}|{_AT_LEAST})\s*)?"
 _FILTERS = [
-    rf"\b(?:{_WIDE}|{'|'.join(_AREA_NAMES)})\b",
+    rf"\b(?:{_WIDE}|{_AREA}(?:\s+(?:ou|or)\s+{_AREA})*)\b",
     rf"{_LIMIT}{_SIZE}\w*(?:\s+(?:ft|feet)\b)?",
     rf"{_RANGE}(?:{_ROOM}|{_BATH})",
-    rf"{_LIMIT}\b{_COUNT}\s*(?:{_ROOM}|{_BATH})",
-    rf"\b(?:{'|'.join(words for words, _ in (*_TYPES, *AMENITY_WORDS))}|{_DOGS}|{_CATS})\b",
+    rf"{_LIMIT}\b{_COUNT}\s*(?:{_ROOM}|{_BATH}){_OR_MORE}?",
+    r"\b(?:(?:(?:tenho|temos|tengo|tenemos|i have|we have)\s+(?:uma?|an?|una?|\d)|my|our|meus?|"
+    rf"minhas?|nosso|mis?|nuestro)\s+)?(?:{_DOGS}|{_CATS})\b",
+    rf"\b(?:{_KIND}|{'|'.join(words for words, _ in AMENITY_WORDS)})\b",
 ]
 # Words that only join filters. "O studio em Brickell" and "a de Brickell" are one home, and
 # "aceita cachorro?" is a question, so definite articles and bare verbs are out.
-_GLUE = re.compile(
-    r"(?:\W|\b(?:a(?!\s+(?:d[aeo]|em|que|com)\b)|al|alquil\w+|alug\w+|and?|ao|com|con|de|dol\w+|e|em|"
+_JOINING = (
+    r"a(?!\s+(?:d[aeo]|em|que|com)\b)|al|alquil\w+|alug\w+|and?|ao|com|con|de|dol\w+|e|em|"
     r"en|fl|florida|for|friendly|in|mensa\w+|mes|month|na|near|no|of|or|ou|para|per|please|"
     r"por(?: favor)?|rent|uma?|una?|with|y|aceite[mn]?|aceitando|acepten?|(?:accept|allow)ing|"
-    r"(?:que|that|which) (?:aceit|acc?ept|allow|te[mn]|ha)\w*)\b)*"
+    r"(?:que|that|which) (?:aceit|acc?ept|allow|te[mn]|ha)\w*"
 )
+# "*+" never tries a word again in another way. With "*", a message that repeats a word of the
+# list can take hours to read.
+_GLUE = re.compile(rf"(?:\W|\b(?:{_JOINING})\b)*+")
+# What people say around the filters when they ask for a home, and changes none of them. "The 2
+# bedroom one" and "my condo" are homes that already exist, so articles and possessives are out.
+_ASKING = (
+    r"oi|ola|hi|hello|hey|hola|bom dia|boa (?:tarde|noite)|buen[oa]s (?:dias|tardes|noches)|"
+    r"good (?:morning|afternoon|evening)|obrigad[oa]|gracias|thanks|thank you|"
+    r"eu|i am|i'm|i'd|i|we are|we're|we|would|yo|estou|estamos|estoy|to|quero|queremos|queria|"
+    r"gostaria|preciso|precisamos|procur(?:o|amos|ando)|busc(?:o|amos|ando)|quiero|quisiera|"
+    r"necesit(?:o|amos)|want|need|like|look(?:ing)?|find|search(?:ing)?|show|me gustaria|me|"
+    r"mostr[ae]|muestrame|ver|see|encontrar|morar|vivir|tem|tienen?|hay|"
+    r"do you have|is there|are there|un[oa]s|uns|some|any|"
+    r"algu(?:m|ma|n|na|no|ns|mas|nos|nas)|algo|lugar|place|home|imove(?:l|is)|inmuebles?|"
+    r"opc\w+|options?"
+)
+_REQUEST = re.compile(rf"(?:\W|\b(?:{_JOINING}|{_ASKING})\b)*+")
 
 
 def _joined(money: re.Match[str]) -> str:
     """Remove a rent, but keep a bare number: "apartamento 1203" may be an address."""
     stated = money["limit"] or money["cur"] or money["mult"]
     return " " if stated and _amount(money) is not None else money[0]
+
+
+def _without_filters(message: str) -> str:
+    text = plain(message)
+    if place := _elsewhere(message):
+        text = text.replace(plain(place), " ")
+    for pattern in _FILTERS:
+        text = re.sub(pattern, " ", text)
+    return re.sub(_LIMIT + _MONEY, _joined, text)
 
 
 def only_filters(message: str) -> bool:
@@ -253,9 +295,15 @@ def only_filters(message: str) -> bool:
     homes = "city" in kinds or ("price" in kinds and kinds & {"type", "bedrooms"})
     if len(kinds) < 2 or not homes:
         return False
-    text = plain(message)
-    if place := _elsewhere(message):
-        text = text.replace(plain(place), " ")
-    for pattern in _FILTERS:
-        text = re.sub(pattern, " ", text)
-    return bool(_GLUE.fullmatch(re.sub(_LIMIT + _MONEY, _joined, text)))
+    return bool(_GLUE.fullmatch(_without_filters(message)))
+
+
+def fully_read(message: str) -> bool:
+    """Tell whether these rules understand every word of a request for a home.
+
+    They do in "Oi, procuro 2 quartos em Brickell". In "ganho 8 mil e trabalho em Brickell" the
+    words around the amount and the place change what they mean, and only a model can tell. The same
+    goes for "a studio or 1 bedroom", because the filters cannot express it.
+    """
+    rest = _without_filters(message)
+    return bool(_REQUEST.fullmatch(rest)) and not re.search(r"\b(?:ou|or)\b", rest)

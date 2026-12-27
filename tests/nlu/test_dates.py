@@ -89,6 +89,38 @@ def test_reads_dates(message: str, language, expected: date | None) -> None:
         ("as 3 opções parecem boas", None),
         ("a las 3 opciones", None),
         ("we are looking at 5 places", None),
+        # Hours in words, as people dictate them
+        ("às duas da tarde", time(14)),
+        ("as duas da tarde", time(14)),
+        ("terça às três e meia", time(15, 30)),
+        ("terca as dez", time(10)),
+        ("amanhã às onze", time(11)),
+        ("às dez da manhã, pode ser?", time(10)),
+        ("pode ser às onze horas", time(11)),
+        ("tomorrow at ten", time(10)),
+        ("at two pm", time(14)),
+        ("at 2 P.M.", time(14)),
+        ("at ten a.m.", time(10)),
+        ("à uma da tarde", time(13)),
+        ("at three thirty on Monday", time(15, 30)),
+        ("half past ten", time(10, 30)),
+        ("Tuesday at ten in the morning", time(10)),
+        ("ten o'clock works", time(10)),
+        ("a las dos de la tarde", time(14)),
+        ("el martes a las once", time(11)),
+        ("a la una", time(13)),
+        # The same words when they count something
+        ("quero ver as duas", None),
+        ("quero visitar as duas primeiras", None),
+        ("gostei das duas opções", None),
+        ("quero ver a primeira e as duas de baixo", None),
+        ("leva uma hora até a praia?", None),
+        ("três quartos", None),
+        ("I like the two of them", None),
+        ("can I look at one tomorrow?", None),
+        ("can I visit at once?", None),
+        ("at one of the buildings", None),
+        ("quiero ver las dos", None),
     ],
 )
 def test_reads_times(message: str, expected: time | None) -> None:
@@ -99,6 +131,9 @@ def test_reads_periods() -> None:
     assert parse_period("amanhã de manhã") == (time(0), time(12))
     assert parse_period("in the afternoon") == (time(12), time(23, 59))
     assert parse_period("qualquer hora") is None
+    assert parse_period("depois das duas") == (time(14), time(23, 59))
+    assert parse_period("entre as duas e as quatro") == (time(14), time(16))
+    assert parse_period("después de las dos") == (time(14), time(23, 59))
 
 
 TUESDAY, WEDNESDAY = date(2026, 12, 29), date(2026, 12, 30)

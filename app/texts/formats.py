@@ -56,11 +56,14 @@ def money(value: float, language: Language) -> str:
     return f"${amount}" if language == "en" else f"US$ {amount}"
 
 
+SQUARE_METRES_IN_A_FOOT = 0.092903
+
+
 def area(feet: float, language: Language) -> str:
     """Write a size in the unit that people of each language use."""
     if language == "en":
         return f"{number(round(feet), language)} sq ft"
-    return f"{number(round(feet * 0.092903), language)} m²"
+    return f"{number(round(feet * SQUARE_METRES_IN_A_FOOT), language)} m²"
 
 
 def day_name(day: date, language: Language) -> str:

@@ -145,6 +145,13 @@ class SearchCriteria(ApiModel):
                 raise ValueError(f"the minimum {name} is greater than the maximum")
         return self
 
+    @property
+    def property_types(self) -> tuple[str, ...]:
+        """Return the types that satisfy the filter. To who rents it, a condo is an apartment."""
+        if self.property_type == "Apartment":
+            return "Apartment", "Condo"
+        return (self.property_type,) if self.property_type else ()
+
     def active(self) -> dict[str, Any]:
         """Return only the filters that are in use."""
         return {key: value for key, value in self.model_dump().items() if value not in (None, [])}

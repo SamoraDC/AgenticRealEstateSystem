@@ -50,7 +50,7 @@ class ListingQuery(BaseModel, frozen=True):
 
     city: str
     state: str
-    property_type: str | None = None
+    property_type: str | None = None  # "Apartment|Condo" means either of them
     min_price: int | float | None = None
     max_price: int | float | None = None
     min_bedrooms: int | float | None = None
@@ -60,7 +60,8 @@ class ListingQuery(BaseModel, frozen=True):
         """Tell whether every listing wanted by ``other`` is also wanted by this query."""
         if (self.city, self.state) != (other.city, other.state):
             return False
-        if self.property_type not in (None, other.property_type):
+        wanted = set((other.property_type or "").split("|"))
+        if self.property_type and not wanted <= set(self.property_type.split("|")):
             return False
         for name in ("price", "bedrooms"):
             low, other_low = getattr(self, f"min_{name}"), getattr(other, f"min_{name}")
@@ -207,15 +208,16 @@ class RentCastSource:
                 raise UnsupportedSearch(f"Which state is {city} in? For example: {city}, TX.")
             state = self._settings.rentcast_default_state
 
-        kind, low, high = criteria.property_type, criteria.min_bedrooms, criteria.max_bedrooms
-        if kind == "Studio":
-            kind, low, high = None, 0, 0
-        elif kind is not None and kind not in _TYPES:
-            raise UnsupportedSearch(f"Live listings are not classified as {kind.lower()}.")
+        kinds, low, high = criteria.property_types, criteria.min_bedrooms, criteria.max_bedrooms
+        if kinds == ("Studio",):
+            kinds, low, high = (), 0, 0
+        for kind in kinds:
+            if kind not in _TYPES:
+                raise UnsupportedSearch(f"Live listings are not classified as {kind.lower()}.")
         return ListingQuery(
             city=city,
             state=state,
-            property_type=_TYPES[kind] if kind else None,
+            property_type="|".join(_TYPES[kind] for kind in kinds) or None,
             min_price=criteria.min_price,
             max_price=criteria.max_price,
             min_bedrooms=low,

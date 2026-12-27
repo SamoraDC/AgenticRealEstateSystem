@@ -103,6 +103,15 @@ async def test_a_narrower_search_costs_nothing(source, api) -> None:
     assert source.usage()["requests"] == 1
 
 
+async def test_apartments_and_condos_come_in_one_request(source, api) -> None:
+    await source.search(SearchCriteria(city="Austin, TX", property_type="Apartment"))
+    assert api.requests[0].url.params["propertyType"] == "Apartment|Condo"
+    await source.search(SearchCriteria(city="Austin, TX", property_type="Condo"))
+    assert len(api.requests) == 1
+    await source.search(SearchCriteria(city="Austin, TX", property_type="House"))
+    assert len(api.requests) == 2
+
+
 async def test_a_wider_search_asks_again(source, api) -> None:
     await source.search(SearchCriteria(city="Austin, TX", max_price=2500))
     await source.search(SearchCriteria(city="Austin, TX", max_price=9000))

@@ -123,10 +123,18 @@ The harness is everything around the model that keeps a bad answer from becoming
 
 **Guardrails** (`agents/guardrails.py`) read every answer before the customer does. They look for
 internal names, amounts of money that were not in the context, visits announced as confirmed,
-comments that US fair housing rules forbid, and the wrong language. One more check, in
-`agents/scheduling.py`, is about what the agent did: when the customer gives a day and an hour that
-are free, asking for them again is refused. The model gets one chance to correct itself, with the
-reason. If it fails again, the rules answer.
+comments that US fair housing rules forbid, and the wrong language. Two more checks, in
+`agents/scheduling.py`, are about what the agent did. When the customer gives a day and an hour that
+are free, asking for them again is refused. When the agent prepares a visit for a day or an hour
+that the customer did not choose, that is refused too. The model gets one chance to correct itself,
+with the reason. If it fails again, the rules answer.
+
+**The rules correct the search of the model.** Free models forget the budget, read "up to 1,500" as
+a minimum, or write "2 bedrooms" as a wish that filters nothing. `correct`, in `tools/search.py`,
+makes the call agree with the message and tells the model what changed. It only does this when the
+rules understand every word of the message, because in "I make 8,000 a month and work in Brickell"
+the model knows better than they do. When Alex answers about a new filter without searching, the
+answer is refused, or the filter would be forgotten. The trace shows both cases as `filters`.
 
 **Actions with consequences belong to people.** An agent can prepare a visit, but only the customer
 sends the form, where the contact details are typed and never pass through a model.

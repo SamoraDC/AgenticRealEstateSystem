@@ -91,7 +91,7 @@ def matches(listing: Property, criteria: SearchCriteria, *, check_city: bool = T
         wanted = state_code(criteria.state) or criteria.state.strip().upper()
         if listing.state.upper() != wanted:
             return False
-    if criteria.property_type and listing.property_type != criteria.property_type:
+    if criteria.property_types and listing.property_type not in criteria.property_types:
         return False
     if listing.amenities is not None and not set(criteria.amenities) <= set(listing.amenities):
         return False

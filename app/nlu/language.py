@@ -237,6 +237,7 @@ COUNTED = (
 
 def plain(text: str) -> str:
     """Lowercase, without accents and with single spaces."""
+    text = text.replace("\u2019", "'")  # the apostrophe that phones write, as in "I\u2019m"
     without_accents = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
     return re.sub(r"\s+", " ", without_accents).strip().lower()
 

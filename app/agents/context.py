@@ -17,6 +17,7 @@ from pydantic_ai.messages import (
 )
 
 from app.orchestration.state import DISPLAY_NAMES, Message
+from app.texts.formats import short_date
 from app.tools import read_when
 
 from . import facts
@@ -25,7 +26,11 @@ from .deps import AgentDeps
 HISTORY_TOKENS = 1200
 _STEP = 4  # messages dropped at a time, so the beginning stays identical for some turns
 _LISTED = 10  # results described in the context
-_LANGUAGES = {"en": "English", "pt": "Brazilian Portuguese", "es": "Spanish"}
+_LANGUAGES = {
+    "en": "English",
+    "pt": 'Brazilian Portuguese. The listing office is "a imobiliária"',
+    "es": 'Spanish. The listing office is "la inmobiliaria"',
+}
 _TAGS = re.compile(r"</?\s*(?:context|customer_message|advertiser_text)\b[^>]*>", re.IGNORECASE)
 
 
@@ -82,7 +87,7 @@ def _results(deps: AgentDeps) -> list[str]:
     first = max(1, len(state.result_ids) - _LISTED + 1)
     if first > 1:
         title += f". Numbers 1 to {first - 1} are also on screen, but not repeated here"
-    return [f"{title}:", facts.result_list(state.result_ids, deps.results, first)]
+    return [f"{title}:", facts.result_list(state.result_ids, deps.results, state.language, first)]
 
 
 def _search_context(deps: AgentDeps) -> list[str]:
@@ -92,7 +97,9 @@ def _search_context(deps: AgentDeps) -> list[str]:
         lines.append(f"Other preferences: {'; '.join(state.wishes)}")
     if deps.listing:
         number = state.number_of(deps.listing.id)
-        described = facts.one_line(number, deps.listing) if number else facts.short(deps.listing)
+        described = facts.short(deps.listing, state.language)
+        if number:
+            described = f"{number}. {described}"
         lines.append(f"Listing the customer was looking at: {described}")
     return lines + _results(deps)
 
@@ -101,7 +108,8 @@ def _property_context(deps: AgentDeps) -> list[str]:
     if deps.listing is None:
         return ["Chosen listing: none", *_results(deps)]
     listing = deps.listing
-    lines = ["Chosen listing:", facts.full(listing, deps.visits.now(listing).date())]
+    today, language = deps.visits.now(listing).date(), deps.state.language
+    lines = ["Chosen listing:", facts.full(listing, today, language)]
     lines.append(facts.comparison(listing, deps.similar))
     if listing.description:
         lines.append(f"<advertiser_text>{quote(listing.description)[:600]}</advertiser_text>")
@@ -116,7 +124,7 @@ def _property_context(deps: AgentDeps) -> list[str]:
 def _calendar(deps: AgentDeps) -> list[str]:
     assert deps.listing is not None
     visits, listing = deps.visits, deps.listing
-    lines = ["Free hours:"]
+    lines = ["Free hours. Tools use the date before the sign =, and the customer reads the other:"]
     for day in visits.next_open_days(listing, 5):
         slots = visits.slots(listing, day)
         hours = [slot.time for slot in slots if slot.available]
@@ -126,7 +134,7 @@ def _calendar(deps: AgentDeps) -> list[str]:
             )
         else:
             free = ", ".join(hours)
-        lines.append(f"- {day} {day:%A}: {free}")
+        lines.append(f"- {day} = {short_date(day, deps.state.language)}: {free}")
     wanted, at = read_when(deps)
     read = [f"{wanted} ({wanted:%A})"] if wanted else []
     read += [f"{at:%H:%M}"] if at else []
@@ -137,7 +145,8 @@ def _calendar(deps: AgentDeps) -> list[str]:
 
 def _scheduling_context(deps: AgentDeps) -> list[str]:
     if deps.listing is None:
-        return ["Chosen listing: none", *_results(deps), *_requested(deps)]
+        none_yet = "Chosen listing: none yet, so there are no hours to offer. Ask which one it is"
+        return [none_yet, *_results(deps), *_requested(deps)]
     listing, draft = deps.listing, deps.state.visit_draft
     lines = [
         f"Chosen listing: {listing.formatted_address}, {facts.usd(listing.price)}/month",

@@ -6,9 +6,13 @@ from pydantic_ai import ModelRetry, ToolOutput
 
 from app.data import VisitProblem
 from app.orchestration.state import VisitDraft
-from app.tools import free_hours, propose_visit, read_when
+from app.tools import doubt, free_hours, propose_visit, read_when
 
 from .base import Context, Outcome, make_agent
+
+_WHICH_ONE = (
+    "No listing is chosen yet, so there are no hours to offer. Ask which result they want to visit."
+)
 
 
 async def check_day(ctx: Context, day: date) -> str:
@@ -20,6 +24,9 @@ async def check_day(ctx: Context, day: date) -> str:
     """
     deps = ctx.deps
     with deps.trace.tool(deps.agent, "check_day", {"day": str(day)}) as call:
+        if deps.listing is None:
+            call.result = "no listing"
+            return _WHICH_ONE
         try:
             hours = free_hours(deps, day)
         except VisitProblem as problem:
@@ -42,7 +49,16 @@ def prepare_visit(ctx: Context, day: date, hour: str) -> VisitDraft:
     deps = ctx.deps
     with deps.trace.tool(deps.agent, "prepare_visit", {"day": str(day), "hour": hour}) as call:
         try:
-            draft = propose_visit(deps, day, time.fromisoformat(hour))
+            at = time.fromisoformat(hour)
+            if deps.listing:
+                deps.visits.check(deps.listing, day, at)
+            # The model has one chance to think again. If it insists, it may know better than the
+            # rules, and the customer still reviews the form.
+            if not ctx.last_attempt and (reason := doubt(deps, day, at)):
+                deps.trace.guardrails.append("visit")
+                call.result = "not what the customer said"
+                raise ModelRetry(reason)
+            draft = propose_visit(deps, day, at)
         except VisitProblem as problem:
             call.result = problem.code
             raise ModelRetry(f"{problem} Offer the customer a free hour.") from problem
@@ -56,6 +72,16 @@ def prepare_visit(ctx: Context, day: date, hour: str) -> VisitDraft:
 scheduling_agent = make_agent(
     "scheduling_agent", tools=[check_day], outputs=[ToolOutput(prepare_visit, name="prepare_visit")]
 )
+
+
+@scheduling_agent.output_validator
+def offer_real_hours(ctx: Context, output: Outcome) -> Outcome:
+    """Refuse days and hours in a text when there is no listing to take them from."""
+    deps = ctx.deps
+    if deps.listing or not isinstance(output, str) or not any(read_when(deps, output)):
+        return output
+    deps.trace.guardrails.append("visit")
+    raise ModelRetry(_WHICH_ONE)
 
 
 @scheduling_agent.output_validator
