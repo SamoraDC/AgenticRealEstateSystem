@@ -20,7 +20,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from app.data import Database, LocalCatalogue, PropertySource, VisitBook
 from app.llm import HealthBoard, ModelChain
 from app.models import Property
-from app.orchestration.service import ChatService
+from app.orchestration.service import ChatReply, ChatService
 from config import Settings
 
 # Friday, December 25, 2026, 15:00 in Miami.
@@ -32,6 +32,12 @@ Step = str | ToolCallPart | Exception | Callable[[list[ModelMessage], AgentInfo]
 def call(tool: str, **arguments: Any) -> ToolCallPart:
     """Script a tool call."""
     return ToolCallPart(tool, arguments)
+
+
+# The search of "2 quartos em Brickell até 6 mil"
+BRICKELL = call(
+    "search_properties", city="Brickell", min_bedrooms=2, max_bedrooms=2, max_price=6000
+)
 
 
 class Script:
@@ -109,3 +115,11 @@ def service(
         VisitBook(config, database, clock=lambda: NOW),
         ModelChain(config, models=models, board=board),
     )
+
+
+async def say(chat: ChatService, *messages: str, **start: Any) -> ChatReply:
+    """Open a conversation, send the messages and return the last reply."""
+    reply = await chat.start(mode="mock", language=start.pop("language", "pt"), **start)
+    for message in messages:
+        reply = await chat.chat(reply.session_id, message)
+    return reply

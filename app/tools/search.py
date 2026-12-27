@@ -1,5 +1,6 @@
 """Search of listings, built on the filters the customer already gave."""
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Literal, get_args
 
@@ -77,6 +78,7 @@ class SearchReport:
     more_asked: bool = False
     not_checked: list[str] = field(default_factory=list)
     without_filter: dict[FilterName, int] = field(default_factory=dict)
+    closest_rent: float | None = None
     known_areas: tuple[str, ...] = ()
 
     @property
@@ -234,18 +236,23 @@ async def run_search(deps: AgentDeps, request: SearchRequest) -> SearchReport:
         if deps.source.areas and places and not any(areas_for(place) for place in places):
             report.known_areas = deps.source.areas
         elif not deps.source.costs_quota:
-            report.without_filter = await _count_without_each_filter(deps, criteria)
+            await _drop_each_filter(deps, report)
     return report
 
 
-async def _count_without_each_filter(
-    deps: AgentDeps, criteria: SearchCriteria
-) -> dict[FilterName, int]:
-    """Say which filter is in the way, so that nobody has to guess."""
-    active, counts = criteria.active(), {}
+async def _drop_each_filter(deps: AgentDeps, report: SearchReport) -> None:
+    """Say which filter is in the way, and how far the rent is, so that nobody has to guess."""
+    criteria, active = report.criteria, report.criteria.active()
     for name in FILTER_NAMES:
-        if active.keys() & set(_FIELDS[name]):
-            looser = {key: value for key, value in active.items() if key not in _FIELDS[name]}
-            if count := len(await deps.source.search(SearchCriteria(**looser))):
-                counts[name] = count
-    return counts
+        if not active.keys() & set(_FIELDS[name]):
+            continue
+        looser = {key: value for key, value in active.items() if key not in _FIELDS[name]}
+        found = await deps.source.search(SearchCriteria(**looser))
+        if found:
+            report.without_filter[name] = len(found)
+        if name == "price":
+            low, high = criteria.min_price or 0, criteria.max_price or math.inf
+            rents = [home.price for home in found if home.price is not None]
+            report.closest_rent = min(
+                rents, key=lambda rent: max(low - rent, rent - high), default=None
+            )

@@ -86,7 +86,7 @@ def check_answer(ctx: Context, output: Any) -> Any:
         for part in message.parts
         if isinstance(part, ToolReturnPart)
     ]
-    reply = guardrails.tidy(output)
+    reply = guardrails.tidy(output, deps.state.language)
     problem = guardrails.review(
         reply, seen="\n".join([deps.seen, *returned]), language=deps.state.language
     )

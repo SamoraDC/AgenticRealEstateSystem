@@ -122,9 +122,14 @@ _TEXTS: dict[str, Text] = {
         "es": "No encontré nada{filters}.",
     },
     "without": {
-        "en": "Without {filter} there would be {count}.",
-        "pt": "Sem {filter} seriam {count}.",
-        "es": "Sin {filter} serían {count}.",
+        "en": "Without {filter} I find {count}.",
+        "pt": "Sem {filter} encontro {count}.",
+        "es": "Sin {filter} encuentro {count}.",
+    },
+    "closest": {
+        "en": "The rent closest to the limit is {rent}.",
+        "pt": "O aluguel mais próximo do limite é de {rent}.",
+        "es": "El alquiler más cercano al límite es de {rent}.",
     },
     "change": {
         "en": "Would you like to change that?",
@@ -244,6 +249,9 @@ def _describe(report: SearchReport, language: Language) -> str:
                 _TEXTS["without"][language].format(filter=_FILTERS[key][language], count=count)
                 for key, count in best
             ]
+            if report.closest_rent:
+                rent = money(report.closest_rent, language)
+                sentences.append(_TEXTS["closest"][language].format(rent=rent))
             sentences.append(_TEXTS["change"][language])
         else:
             sentences.append(_TEXTS["several"][language])

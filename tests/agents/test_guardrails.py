@@ -105,5 +105,28 @@ def test_redacts_personal_data_only(text: str, expected: str) -> None:
 
 
 def test_tidies_the_answer() -> None:
-    assert tidy("## Opções\n\n\n\n* **Um** \u2014 bom\n* `Dois`") == "Opções\n\n- Um, bom\n- Dois"
-    assert tidy("das 9h \u2013 12h") == "das 9h \u2013 12h"
+    answer = "## Opções\n\n\n\n* **Um** \N{EM DASH} bom\n* `Dois`"
+    assert tidy(answer, "pt") == "Opções\n\n- Um, bom\n- Dois"
+    assert tidy("das 9h \N{EN DASH} 12h", "pt") == "das 9h \N{EN DASH} 12h"
+
+
+@pytest.mark.parametrize(
+    ("language", "written", "sent"),
+    [
+        (
+            "pt",
+            "O mais barato custa R$ 1.300 e outro, R$2.700.",
+            "custa US$ 1.300 e outro, US$ 2.7",
+        ),
+        ("pt", "Tenho segunda, 2026-12-28, às 10:00.", "segunda, 28 de dezembro, às 10:00."),
+        ("es", "El 2027-01-04 está libre.", "El 4 de enero está libre."),
+        (
+            "en",
+            "Free on 2026\N{NON-BREAKING HYPHEN}12\N{NON-BREAKING HYPHEN}28.",
+            "on December 28.",
+        ),
+        ("en", "Number 2026-13-45", "Number 2026-13-45"),
+    ],
+)
+def test_amounts_are_in_dollars_and_dates_in_words(language, written, sent) -> None:
+    assert sent in tidy(written, language)

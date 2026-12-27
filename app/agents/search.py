@@ -31,6 +31,9 @@ def _result(report: SearchReport, language: Language) -> str:
         if report.without_filter:
             counts = ", ".join(f"{name}: {n}" for name, n in report.without_filter.items())
             lines.append(f"Listings found by dropping one filter: {counts}.")
+            if report.closest_rent:
+                rent = facts.usd(report.closest_rent)
+                lines.append(f"The rent closest to the limit is {rent}.")
         elif not report.known_areas:
             lines.append("Suggest changing more than one filter.")
         return "\n".join(lines)

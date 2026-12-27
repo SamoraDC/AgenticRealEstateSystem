@@ -7,9 +7,11 @@ wrong in the same way, while these rules cost nothing and always give the same v
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import date
 from typing import Literal
 
 from app.nlu import Language, detect_language, plain
+from app.texts.formats import month_day
 
 Rule = Literal["leak", "amount", "booking", "fair_housing", "language"]
 
@@ -46,13 +48,25 @@ def redact(text: str) -> str:
 _MARKDOWN = re.compile(r"\*\*|__|`|^#{1,6}\s+", re.MULTILINE)
 
 
-def tidy(reply: str) -> str:
-    """Remove Markdown marks and long dashes, which the chat shows as they are."""
-    reply = _MARKDOWN.sub("", reply)
+def tidy(reply: str, language: Language) -> str:
+    """Remove what the chat shows as it is: Markdown, long dashes and dates written for the tools.
+
+    Every rent is in US dollars, but small models write "R$" when they answer in Portuguese.
+    """
+    reply = _MARKDOWN.sub("", reply).replace("\N{NON-BREAKING HYPHEN}", "-")
     reply = re.sub(r"^[ \t]*[*•][ \t]+", "- ", reply, flags=re.MULTILINE)
-    reply = re.sub(r"\s*\u2014\s*", ", ", reply)
-    reply = re.sub(r"\s+\u2013\s+(?!\d)", ", ", reply)  # "9:00 - 12:00" keeps its dash
+    reply = re.sub(r"\s*\N{EM DASH}\s*", ", ", reply)
+    reply = re.sub(r"\s+\N{EN DASH}\s+(?!\d)", ", ", reply)  # "9:00 - 12:00" keeps its dash
+    reply = re.sub(r"\bR\$\s?", "US$ ", reply)
+    reply = _DATE.sub(lambda match: _in_words(match[0], language), reply)
     return re.sub(r"\n{3,}", "\n\n", reply).strip()
+
+
+def _in_words(iso_date: str, language: Language) -> str:
+    try:
+        return month_day(date.fromisoformat(iso_date), language)
+    except ValueError:
+        return iso_date
 
 
 _INTERNAL = re.compile(

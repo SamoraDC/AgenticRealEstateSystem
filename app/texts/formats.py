@@ -71,13 +71,16 @@ def day_name(day: date, language: Language) -> str:
     return _WEEKDAYS[language].split()[day.weekday()]
 
 
+def month_day(day: date, language: Language) -> str:
+    """Write "December 29" in the given language."""
+    month = _MONTHS[language].split()[day.month - 1]
+    return f"{month} {day.day}" if language == "en" else f"{day.day} de {month}"
+
+
 def long_date(day: date, language: Language) -> str:
     """Write "Tuesday, December 29" in the given language."""
-    weekday, month = day_name(day, language), _MONTHS[language].split()[day.month - 1]
-    if language == "en":
-        return f"{weekday}, {month} {day.day}"
-    separator = ", " if language == "pt" else " "
-    return f"{weekday}{separator}{day.day} de {month}"
+    separator = " " if language == "es" else ", "
+    return f"{day_name(day, language)}{separator}{month_day(day, language)}"
 
 
 def short_date(day: date, language: Language) -> str:
